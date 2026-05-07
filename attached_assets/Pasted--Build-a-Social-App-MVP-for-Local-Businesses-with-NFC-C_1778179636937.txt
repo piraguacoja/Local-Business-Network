@@ -1,0 +1,64 @@
+# Build a Social App MVP for Local Businesses with NFC Cards
+
+## Core concept
+
+Local businesses get an NFC card that, when tapped, opens their Company Page inside this app. Customers can follow businesses, receive offers, and accumulate points via a digital Bonus Card. Businesses pay a monthly subscription to be listed.
+
+-----
+
+## Tech stack
+
+- React + TypeScript (frontend)
+- Firebase (Firestore + Auth)
+- Tailwind CSS for styling
+
+-----
+
+## Data models
+
+```ts
+User     { id, name, email, avatar, followedCompanies[], bonusCards[] }
+Company  { id, name, category, description, logo, socialLinks{}, googleMapsUrl, nfcSlug, subscriptionActive }
+Offer    { id, companyId, title, description, expiresAt, isActive }
+BonusCard{ id, userId, companyId, points, tier }
+Subscription { id, companyId, plan, priceEur, startDate, status }
+```
+
+-----
+
+## Pages / screens
+
+|#|Screen          |Description                                                                                  |
+|-|----------------|---------------------------------------------------------------------------------------------|
+|1|**Home feed**   |List of followed companies + their active offers                                             |
+|2|**Company Page**|Logo, description, social links, GMaps link, active offers, Bonus Card progress, follow CTA  |
+|3|**NFC landing** |`/nfc/:slug` route → redirects to Company Page (this is what the NFC card points to)         |
+|4|**Explore**     |Browse/search all active companies by category                                               |
+|5|**My Profile**  |User’s followed companies, bonus cards, and points summary                                   |
+|6|**Admin panel** |Create/edit companies, create offers, toggle subscription status *(no auth required for MVP)*|
+
+-----
+
+## Key interactions
+
+- User taps NFC → lands on `/nfc/:slug` → redirected to Company Page
+- User can follow/unfollow a company
+- User earns **+1 point** on their Bonus Card every time they visit the Company Page via NFC
+- Company Page shows a simple points progress bar (0 → 10 points = reward unlocked)
+- Offers show expiry date and are hidden when expired
+
+-----
+
+## Out of scope for MVP
+
+- Rankings
+- Insider badges
+- Payment processing
+- Push notifications
+
+-----
+
+## Deliverable
+
+A working web app deployed on Replit with Firebase connected.  
+Seed the DB with **2 sample companies**, **3 offers**, and **1 test user**.
