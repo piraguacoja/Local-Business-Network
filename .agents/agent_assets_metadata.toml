@@ -1,0 +1,14 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "9o9TVt-g0XIMx-39ngfTr"
+uri = "file://artifacts/local-nfc/src/assets/images/cafe-nero.png"
+type = "image"
+title = "Cafe Nero Logo"
+
+[[generated]]
+id = "s0fs7kbv1yqcOH7kJOGcI"
+uri = "file://artifacts/local-nfc/src/assets/images/green-grocer.png"
+type = "image"
+title = "The Green Grocer Logo"
