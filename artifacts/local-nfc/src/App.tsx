@@ -3,7 +3,6 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/lib/auth-context";
 import { Navbar } from "@/components/layout/navbar";
-import { seedData } from "@/lib/store";
 
 import Home from "@/pages/home";
 import Explore from "@/pages/explore";
@@ -12,8 +11,6 @@ import NfcLanding from "@/pages/nfc";
 import Profile from "@/pages/profile";
 import Admin from "@/pages/admin";
 import NotFound from "@/pages/not-found";
-
-seedData();
 
 function Router() {
   return (

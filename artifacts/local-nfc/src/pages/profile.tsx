@@ -1,15 +1,19 @@
-import { useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
 import {
-  Company,
-  BonusCard,
-  getCompanies,
-  getUser,
-  getUserBonusCards,
-  getTier,
-} from "@/lib/store";
+  useGetUsersMe,
+  useGetUsersMeBonusCards,
+  useGetCompanies,
+  getGetUsersMeQueryKey,
+  getGetUsersMeBonusCardsQueryKey,
+} from "@workspace/api-client-react";
 import { Link } from "wouter";
 import { motion } from "framer-motion";
+
+function getTier(points: number): string {
+  if (points >= 10) return 'Gold';
+  if (points >= 5) return 'Silver';
+  return 'Member';
+}
 
 function MiniProgress({ points, max = 10 }: { points: number; max?: number }) {
   const r = 24;
@@ -35,25 +39,27 @@ function MiniProgress({ points, max = 10 }: { points: number; max?: number }) {
 }
 
 export default function Profile() {
-  const { currentUser, openLogin } = useAuth();
-  const [followedCompanies, setFollowedCompanies] = useState<Company[]>([]);
-  const [bonusCards, setBonusCards] = useState<(BonusCard & { companyName: string })[]>([]);
+  const { currentUser, isLoadingUser, openLogin } = useAuth();
 
-  useEffect(() => {
-    if (!currentUser) return;
-    const freshUser = getUser(currentUser.id);
-    const allCompanies = getCompanies();
-    const followed = allCompanies.filter((c) =>
-      freshUser?.followedCompanies.includes(c.id)
+  const { data: userData } = useGetUsersMe({ query: { enabled: !!currentUser, queryKey: getGetUsersMeQueryKey() } });
+  const { data: bonusCardsRaw = [] } = useGetUsersMeBonusCards({ query: { enabled: !!currentUser, queryKey: getGetUsersMeBonusCardsQueryKey() } });
+  const { data: allCompanies = [] } = useGetCompanies();
+
+  const bonusCards = bonusCardsRaw.map((card) => ({
+    ...card,
+    companyName: allCompanies.find((c) => c.id === card.companyId)?.name ?? "Unknown",
+  }));
+
+  const followedIds = userData?.followedCompanies ?? [];
+  const followedCompanies = allCompanies.filter((c) => followedIds.includes(c.id));
+
+  if (isLoadingUser) {
+    return (
+      <div className="min-h-[100dvh] bg-[#f5f5f7] flex items-center justify-center">
+        <div className="text-[17px] text-[#7a7a7a] tracking-[-0.374px]">Loading...</div>
+      </div>
     );
-    setFollowedCompanies(followed);
-
-    const cards = getUserBonusCards(currentUser.id).map((card) => ({
-      ...card,
-      companyName: allCompanies.find((c) => c.id === card.companyId)?.name ?? "Unknown",
-    }));
-    setBonusCards(cards);
-  }, [currentUser]);
+  }
 
   if (!currentUser) {
     return (

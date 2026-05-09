@@ -1,86 +1,182 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useMemo } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
-  Company,
-  Offer,
-  getCompanies,
-  getAllOffers,
-  createCompany,
-  createOffer,
-  updateOffer,
-  deleteOffer,
-  resetAndReseed,
-} from "@/lib/store";
+  useGetCompanies,
+  useGetOffersAll,
+  usePostCompanies,
+  usePostOffers,
+  usePatchOffersId,
+  useDeleteOffersId,
+  usePostAdminReset,
+  getGetCompaniesQueryKey,
+  getGetOffersAllQueryKey,
+  getGetOffersQueryKey,
+} from "@workspace/api-client-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Plus, ToggleLeft, ToggleRight, Trash2, ChevronDown, ChevronUp } from "lucide-react";
+import { Plus, ToggleLeft, ToggleRight, Trash2, ChevronDown, ChevronUp, Lock } from "lucide-react";
+
+const ADMIN_SECRET_KEY = "lnfc_admin_secret";
+
+function AdminSecretPrompt({ onSubmit }: { onSubmit: (secret: string) => void }) {
+  const [value, setValue] = useState("");
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (value.trim()) onSubmit(value.trim());
+  };
+  return (
+    <div className="min-h-[100dvh] bg-[#f5f5f7] flex flex-col items-center justify-center px-6">
+      <div className="bg-white rounded-[18px] border border-[#e0e0e0] p-8 w-full max-w-sm">
+        <div className="flex flex-col items-center mb-6">
+          <div className="w-12 h-12 rounded-full bg-[#f5f5f7] flex items-center justify-center mb-4">
+            <Lock size={20} className="text-[#1d1d1f]" />
+          </div>
+          <h1 className="text-[22px] font-semibold tracking-[-0.374px] text-[#1d1d1f]">Admin access</h1>
+          <p className="text-[14px] text-[#7a7a7a] mt-1 tracking-[-0.224px] text-center">Enter the admin secret to continue.</p>
+        </div>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <input
+            type="password"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            placeholder="Admin secret"
+            className="w-full h-10 rounded-[8px] border border-[#e0e0e0] px-3 text-[14px] text-[#1d1d1f] tracking-[-0.224px] outline-none focus:border-[#0066cc] transition-colors bg-white"
+            autoFocus
+            data-testid="input-admin-secret"
+          />
+          <button
+            type="submit"
+            className="w-full rounded-full bg-[#0066cc] text-white px-[18px] py-[10px] text-[14px] tracking-[-0.224px] active:scale-95 transition-transform"
+            data-testid="btn-admin-secret-submit"
+          >
+            Continue
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
 
 export default function Admin() {
-  const [companies, setCompanies] = useState<Company[]>([]);
-  const [offers, setOffers] = useState<Offer[]>([]);
+  const queryClient = useQueryClient();
+  const [adminSecret, setAdminSecret] = useState<string | null>(
+    () => sessionStorage.getItem(ADMIN_SECRET_KEY),
+  );
+
+  const requestOpts = useMemo<RequestInit>(
+    () => (adminSecret ? { headers: { "X-Admin-Secret": adminSecret } } : {}),
+    [adminSecret],
+  );
+
+  const { data: companies = [] } = useGetCompanies();
+  const { data: offers = [] } = useGetOffersAll({
+    request: requestOpts,
+    query: { enabled: !!adminSecret, queryKey: getGetOffersAllQueryKey() },
+  });
+
+  const createCompanyMutation = usePostCompanies({ request: requestOpts });
+  const createOfferMutation = usePostOffers({ request: requestOpts });
+  const updateOfferMutation = usePatchOffersId({ request: requestOpts });
+  const deleteOfferMutation = useDeleteOffersId({ request: requestOpts });
+  const resetMutation = usePostAdminReset({ request: requestOpts });
+
+  const invalidateAll = () => {
+    queryClient.invalidateQueries({ queryKey: getGetCompaniesQueryKey() });
+    queryClient.invalidateQueries({ queryKey: getGetOffersAllQueryKey() });
+    queryClient.invalidateQueries({ queryKey: getGetOffersQueryKey() });
+  };
+
   const [showCompanyForm, setShowCompanyForm] = useState(false);
   const [showOfferForm, setShowOfferForm] = useState(false);
   const [newCompany, setNewCompany] = useState({ name: "", category: "", description: "", logo: "", nfcSlug: "", website: "", instagram: "", mapsUrl: "" });
   const [newOffer, setNewOffer] = useState({ companyId: "", title: "", description: "", expiresAt: "" });
   const [seeded, setSeeded] = useState(false);
 
-  const reload = useCallback(() => {
-    setCompanies(getCompanies());
-    setOffers(getAllOffers());
-  }, []);
-
-  useEffect(() => { reload(); }, [reload]);
-
   const handleSeed = () => {
-    resetAndReseed();
-    reload();
-    setSeeded(true);
-    setTimeout(() => setSeeded(false), 2500);
+    resetMutation.mutate(undefined, {
+      onSuccess: () => {
+        invalidateAll();
+        setSeeded(true);
+        setTimeout(() => setSeeded(false), 2500);
+      },
+    });
   };
 
   const handleCreateCompany = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCompany.name || !newCompany.category || !newCompany.nfcSlug) return;
-    createCompany({
-      name: newCompany.name,
-      category: newCompany.category,
-      description: newCompany.description,
-      logo: newCompany.logo,
-      nfcSlug: newCompany.nfcSlug,
-      subscriptionActive: true,
-      socialLinks: {
-        website: newCompany.website || undefined,
-        instagram: newCompany.instagram || undefined,
-        mapsUrl: newCompany.mapsUrl || undefined,
+    createCompanyMutation.mutate(
+      {
+        data: {
+          name: newCompany.name,
+          category: newCompany.category,
+          description: newCompany.description,
+          logo: newCompany.logo,
+          nfcSlug: newCompany.nfcSlug,
+          subscriptionActive: true,
+          socialLinks: {
+            website: newCompany.website || undefined,
+            instagram: newCompany.instagram || undefined,
+            mapsUrl: newCompany.mapsUrl || undefined,
+          },
+        },
       },
-    });
-    setNewCompany({ name: "", category: "", description: "", logo: "", nfcSlug: "", website: "", instagram: "", mapsUrl: "" });
-    setShowCompanyForm(false);
-    reload();
+      {
+        onSuccess: () => {
+          setNewCompany({ name: "", category: "", description: "", logo: "", nfcSlug: "", website: "", instagram: "", mapsUrl: "" });
+          setShowCompanyForm(false);
+          invalidateAll();
+        },
+      },
+    );
   };
 
   const handleCreateOffer = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newOffer.companyId || !newOffer.title || !newOffer.expiresAt) return;
-    createOffer({
-      companyId: newOffer.companyId,
-      title: newOffer.title,
-      description: newOffer.description,
-      expiresAt: new Date(newOffer.expiresAt).toISOString(),
-      isActive: true,
-    });
-    setNewOffer({ companyId: "", title: "", description: "", expiresAt: "" });
-    setShowOfferForm(false);
-    reload();
+    createOfferMutation.mutate(
+      {
+        data: {
+          companyId: newOffer.companyId,
+          title: newOffer.title,
+          description: newOffer.description,
+          expiresAt: new Date(newOffer.expiresAt).toISOString(),
+          isActive: true,
+        },
+      },
+      {
+        onSuccess: () => {
+          setNewOffer({ companyId: "", title: "", description: "", expiresAt: "" });
+          setShowOfferForm(false);
+          invalidateAll();
+        },
+      },
+    );
   };
 
   const toggleOffer = (id: string, current: boolean) => {
-    updateOffer(id, { isActive: !current });
-    reload();
+    updateOfferMutation.mutate(
+      { id, data: { isActive: !current } },
+      { onSuccess: () => invalidateAll() },
+    );
   };
 
   const handleDeleteOffer = (id: string) => {
-    deleteOffer(id);
-    reload();
+    deleteOfferMutation.mutate(
+      { id },
+      { onSuccess: () => invalidateAll() },
+    );
   };
+
+  if (!adminSecret) {
+    return (
+      <AdminSecretPrompt
+        onSubmit={(secret) => {
+          sessionStorage.setItem(ADMIN_SECRET_KEY, secret);
+          setAdminSecret(secret);
+        }}
+      />
+    );
+  }
 
   const inputCls = "w-full h-10 rounded-[8px] border border-[#e0e0e0] px-3 text-[14px] text-[#1d1d1f] tracking-[-0.224px] outline-none focus:border-[#0066cc] transition-colors bg-white";
   const labelCls = "text-[12px] font-semibold text-[#1d1d1f] tracking-[-0.12px]";

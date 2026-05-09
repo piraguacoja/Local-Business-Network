@@ -1,57 +1,58 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
-  Company,
-  getCompanies,
-  getUser,
-  followCompany,
-  unfollowCompany,
-} from "@/lib/store";
+  useGetCompanies,
+  useGetUsersMe,
+  usePostUsersMeFollowsCompanyId,
+  useDeleteUsersMeFollowsCompanyId,
+  getGetUsersMeQueryKey,
+} from "@workspace/api-client-react";
+
 import { useAuth } from "@/lib/auth-context";
 import { Link } from "wouter";
 import { Search } from "lucide-react";
 import { motion } from "framer-motion";
 
 export default function Explore() {
-  const [companies, setCompanies] = useState<Company[]>([]);
   const [search, setSearch] = useState("");
-  const { currentUser, openLogin, refreshUser } = useAuth();
+  const { currentUser, openLogin } = useAuth();
+  const queryClient = useQueryClient();
 
-  useEffect(() => {
-    setCompanies(getCompanies());
-  }, []);
+  const { data: companies = [] } = useGetCompanies();
+  const { data: userData } = useGetUsersMe({ query: { enabled: !!currentUser, queryKey: getGetUsersMeQueryKey() } });
+
+  const followedIds = userData?.followedCompanies ?? [];
+
+  const followMutation = usePostUsersMeFollowsCompanyId({
+    mutation: {
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetUsersMeQueryKey() }),
+    },
+  });
+  const unfollowMutation = useDeleteUsersMeFollowsCompanyId({
+    mutation: {
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetUsersMeQueryKey() }),
+    },
+  });
 
   const filtered = companies.filter(
     (c) =>
       c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.category.toLowerCase().includes(search.toLowerCase())
+      c.category.toLowerCase().includes(search.toLowerCase()),
   );
 
-  const grouped = filtered.reduce<Record<string, Company[]>>((acc, comp) => {
+  const grouped = filtered.reduce<Record<string, typeof companies>>((acc, comp) => {
     acc[comp.category] = acc[comp.category] || [];
     acc[comp.category].push(comp);
     return acc;
   }, {});
 
-  const getFollowedIds = (): string[] => {
-    if (!currentUser) return [];
-    return getUser(currentUser.id)?.followedCompanies ?? [];
-  };
-
-  const [followedIds, setFollowedIds] = useState<string[]>(getFollowedIds);
-
-  useEffect(() => {
-    setFollowedIds(getFollowedIds());
-  }, [currentUser]);
-
   const handleFollow = (companyId: string, isFollowing: boolean) => {
     if (!currentUser) { openLogin(); return; }
     if (isFollowing) {
-      unfollowCompany(currentUser.id, companyId);
+      unfollowMutation.mutate({ companyId });
     } else {
-      followCompany(currentUser.id, companyId);
+      followMutation.mutate({ companyId });
     }
-    refreshUser();
-    setFollowedIds(getFollowedIds());
   };
 
   return (

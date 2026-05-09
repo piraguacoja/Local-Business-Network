@@ -1,39 +1,69 @@
 import { useEffect, useState } from "react";
 import { useParams, useLocation } from "wouter";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  usePostNfcSlugTap,
+  getGetUsersMeBonusCardsQueryKey,
+  ApiError,
+} from "@workspace/api-client-react";
 import { useAuth } from "@/lib/auth-context";
-import { getCompanyBySlug, awardPoint } from "@/lib/store";
 import { motion } from "framer-motion";
 
 export default function NfcLanding() {
   const { slug } = useParams<{ slug: string }>();
   const [, setLocation] = useLocation();
-  const { currentUser, openLogin } = useAuth();
+  const { openLogin } = useAuth();
+  const queryClient = useQueryClient();
   const [status, setStatus] = useState<"loading" | "stamped" | "guest" | "notfound">("loading");
   const [companyId, setCompanyId] = useState<string | null>(null);
+
+  const tapMutation = usePostNfcSlugTap();
 
   useEffect(() => {
     if (!slug) { setLocation("/"); return; }
 
-    const comp = getCompanyBySlug(slug);
-    if (!comp) {
-      setStatus("notfound");
-      setTimeout(() => setLocation("/"), 2000);
-      return;
-    }
+    tapMutation.mutate(
+      { slug },
+      {
+        onSuccess: (data) => {
+          setCompanyId(data.bonusCard.companyId);
+          setStatus("stamped");
+          queryClient.invalidateQueries({ queryKey: getGetUsersMeBonusCardsQueryKey() });
+        },
+        onError: (error) => {
+          const apiError = error as unknown as ApiError;
+          if (apiError.status === 404) {
+            setStatus("notfound");
+          } else {
+            // 401 or any other error → guest state
+            setStatus("guest");
+          }
+        },
+      },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug]);
 
-    setCompanyId(comp.id);
-
-    if (currentUser) {
-      awardPoint(currentUser.id, comp.id);
-      setStatus("stamped");
-    } else {
-      setStatus("guest");
-    }
-
-    const delay = currentUser ? 2200 : 3000;
-    const timer = setTimeout(() => setLocation(`/company/${comp.id}`), delay);
+  // Redirect after stamped
+  useEffect(() => {
+    if (status !== "stamped" || !companyId) return;
+    const timer = setTimeout(() => setLocation(`/company/${companyId}`), 2200);
     return () => clearTimeout(timer);
-  }, [slug, currentUser, setLocation]);
+  }, [status, companyId, setLocation]);
+
+  // Redirect after not found
+  useEffect(() => {
+    if (status !== "notfound") return;
+    const timer = setTimeout(() => setLocation("/"), 2000);
+    return () => clearTimeout(timer);
+  }, [status, setLocation]);
+
+  // Redirect guest after delay
+  useEffect(() => {
+    if (status !== "guest") return;
+    const timer = setTimeout(() => setLocation("/explore"), 3000);
+    return () => clearTimeout(timer);
+  }, [status, setLocation]);
 
   return (
     <div className="min-h-screen bg-[#272729] flex flex-col items-center justify-center px-6">

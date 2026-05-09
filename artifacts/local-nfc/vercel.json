@@ -1,0 +1,6 @@
+{
+  "rewrites": [{ "source": "/((?!api/.*).*)", "destination": "/index.html" }],
+  "buildCommand": "pnpm --filter @workspace/local-nfc run build",
+  "outputDirectory": "artifacts/local-nfc/dist/public",
+  "installCommand": "pnpm install"
+}

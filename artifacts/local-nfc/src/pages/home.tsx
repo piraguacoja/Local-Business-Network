@@ -1,23 +1,18 @@
-import { useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
-import { Company, getCompanies, getOffers, getUser } from "@/lib/store";
+import { type Company, useGetCompanies, useGetOffers, useGetUsersMe, getGetUsersMeQueryKey } from "@workspace/api-client-react";
 import { Link } from "wouter";
 import { motion } from "framer-motion";
 
 export default function Home() {
   const { currentUser } = useAuth();
-  const [companies, setCompanies] = useState<Company[]>([]);
+  const { data: allCompanies = [] } = useGetCompanies();
+  const { data: currentUserData } = useGetUsersMe({ query: { enabled: !!currentUser, queryKey: getGetUsersMeQueryKey() } });
+  const { data: allOffers = [] } = useGetOffers();
 
-  useEffect(() => {
-    const all = getCompanies();
-    if (currentUser) {
-      const freshUser = getUser(currentUser.id);
-      const followed = freshUser?.followedCompanies ?? [];
-      setCompanies(all.filter((c) => followed.includes(c.id)));
-    } else {
-      setCompanies([]);
-    }
-  }, [currentUser]);
+  const followedIds = currentUserData?.followedCompanies ?? [];
+  const companies = currentUser
+    ? allCompanies.filter((c) => followedIds.includes(c.id))
+    : [];
 
   return (
     <div className="min-h-[100dvh] bg-white flex flex-col font-sans text-[#1d1d1f]">
@@ -58,17 +53,21 @@ export default function Home() {
             </Link>
           </section>
         ) : (
-          companies.map((company, index) => (
-            <CompanyTile key={company.id} company={company} index={index} />
-          ))
+          companies.map((company, index) => {
+            const offerCount = allOffers.filter(
+              (o) => o.companyId === company.id && o.isActive && new Date(o.expiresAt) > new Date()
+            ).length;
+            return (
+              <CompanyTile key={company.id} company={company} offerCount={offerCount} index={index} />
+            );
+          })
         )}
       </div>
     </div>
   );
 }
 
-function CompanyTile({ company, index }: { company: Company; index: number }) {
-  const offerCount = getOffers(company.id).length;
+function CompanyTile({ company, offerCount, index }: { company: Company; offerCount: number; index: number }) {
   const isDark = index % 2 !== 0;
 
   return (

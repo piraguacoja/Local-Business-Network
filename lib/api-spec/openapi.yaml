@@ -10,6 +10,18 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: auth
+    description: Authentication
+  - name: companies
+    description: Company management
+  - name: offers
+    description: Offer management
+  - name: users
+    description: User operations
+  - name: nfc
+    description: NFC tap
+  - name: admin
+    description: Admin operations
 paths:
   /healthz:
     get:
@@ -24,7 +36,373 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /auth/login:
+    post:
+      operationId: postAuthLogin
+      tags: [auth]
+      summary: Login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+              required: [name, email]
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+
+  /auth/logout:
+    post:
+      operationId: postAuthLogout
+      tags: [auth]
+      summary: Logout
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Logged out
+
+  /companies:
+    get:
+      operationId: getCompanies
+      tags: [companies]
+      summary: List all companies
+      responses:
+        "200":
+          description: List of companies
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Company"
+    post:
+      operationId: postCompanies
+      tags: [companies]
+      summary: Create a company
+      security:
+        - adminSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompanyInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Company"
+
+  /companies/by-slug/{slug}:
+    get:
+      operationId: getCompaniesBySlugSlug
+      tags: [companies]
+      summary: Get company by NFC slug
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Company
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Company"
+        "404":
+          description: Not found
+
+  /companies/{id}:
+    get:
+      operationId: getCompaniesId
+      tags: [companies]
+      summary: Get company by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Company
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Company"
+        "404":
+          description: Not found
+    patch:
+      operationId: patchCompaniesId
+      tags: [companies]
+      summary: Update a company
+      security:
+        - adminSecret: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompanyInput"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Company"
+        "404":
+          description: Not found
+
+  /offers:
+    get:
+      operationId: getOffers
+      tags: [offers]
+      summary: List active offers
+      parameters:
+        - name: companyId
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Active offers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Offer"
+    post:
+      operationId: postOffers
+      tags: [offers]
+      summary: Create an offer
+      security:
+        - adminSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OfferInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Offer"
+
+  /offers/all:
+    get:
+      operationId: getOffersAll
+      tags: [offers]
+      summary: List all offers including inactive (admin)
+      security:
+        - adminSecret: []
+      responses:
+        "200":
+          description: All offers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Offer"
+
+  /offers/{id}:
+    patch:
+      operationId: patchOffersId
+      tags: [offers]
+      summary: Update an offer
+      security:
+        - adminSecret: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OfferInput"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Offer"
+        "404":
+          description: Not found
+    delete:
+      operationId: deleteOffersId
+      tags: [offers]
+      summary: Delete an offer
+      security:
+        - adminSecret: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+
+  /users/me:
+    get:
+      operationId: getUsersMe
+      tags: [users]
+      summary: Get current user
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          description: Unauthorized
+
+  /users/me/follows/{companyId}:
+    post:
+      operationId: postUsersMeFollowsCompanyId
+      tags: [users]
+      summary: Follow a company
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: companyId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          description: Unauthorized
+    delete:
+      operationId: deleteUsersMeFollowsCompanyId
+      tags: [users]
+      summary: Unfollow a company
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: companyId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          description: Unauthorized
+
+  /users/me/bonus-cards:
+    get:
+      operationId: getUsersMeBonusCards
+      tags: [users]
+      summary: Get current user's bonus cards
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Bonus cards
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BonusCard"
+        "401":
+          description: Unauthorized
+
+  /nfc/{slug}/tap:
+    post:
+      operationId: postNfcSlugTap
+      tags: [nfc]
+      summary: Tap an NFC card
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Point awarded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TapResponse"
+        "401":
+          description: Guest user (not signed in)
+        "404":
+          description: Business not found
+
+  /admin/reset:
+    post:
+      operationId: postAdminReset
+      tags: [admin]
+      summary: Reset and reseed the in-memory store
+      security:
+        - adminSecret: []
+      responses:
+        "204":
+          description: Reset complete
+
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+    adminSecret:
+      type: apiKey
+      in: header
+      name: X-Admin-Secret
   schemas:
     HealthStatus:
       type: object
@@ -34,3 +412,158 @@ components:
       required:
         - status
 
+    Company:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+        description:
+          type: string
+        logo:
+          type: string
+        socialLinks:
+          $ref: "#/components/schemas/SocialLinks"
+        nfcSlug:
+          type: string
+        subscriptionActive:
+          type: boolean
+      required:
+        - id
+        - name
+        - category
+        - description
+        - logo
+        - socialLinks
+        - nfcSlug
+        - subscriptionActive
+
+    CompanyInput:
+      type: object
+      properties:
+        name:
+          type: string
+        category:
+          type: string
+        description:
+          type: string
+        logo:
+          type: string
+        socialLinks:
+          $ref: "#/components/schemas/SocialLinks"
+        nfcSlug:
+          type: string
+        subscriptionActive:
+          type: boolean
+
+    SocialLinks:
+      type: object
+      properties:
+        website:
+          type: string
+        instagram:
+          type: string
+        facebook:
+          type: string
+        mapsUrl:
+          type: string
+
+    Offer:
+      type: object
+      properties:
+        id:
+          type: string
+        companyId:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        isActive:
+          type: boolean
+      required:
+        - id
+        - companyId
+        - title
+        - description
+        - expiresAt
+        - isActive
+
+    OfferInput:
+      type: object
+      properties:
+        companyId:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        isActive:
+          type: boolean
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+        avatar:
+          type: string
+        followedCompanies:
+          type: array
+          items:
+            type: string
+      required:
+        - id
+        - name
+        - email
+        - avatar
+        - followedCompanies
+
+    BonusCard:
+      type: object
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+        companyId:
+          type: string
+        points:
+          type: integer
+      required:
+        - id
+        - userId
+        - companyId
+        - points
+
+    AuthResponse:
+      type: object
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        token:
+          type: string
+      required:
+        - user
+        - token
+
+    TapResponse:
+      type: object
+      properties:
+        bonusCard:
+          $ref: "#/components/schemas/BonusCard"
+      required:
+        - bonusCard

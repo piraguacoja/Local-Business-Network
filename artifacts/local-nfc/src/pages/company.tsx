@@ -1,20 +1,26 @@
-import { useState, useEffect } from "react";
 import { useParams } from "wouter";
+import { useQueryClient } from "@tanstack/react-query";
 import {
-  Company,
-  Offer,
-  BonusCard,
-  getCompany,
-  getOffers,
-  getBonusCard,
-  followCompany,
-  unfollowCompany,
-  getUser,
-  getTier,
-} from "@/lib/store";
+  useGetCompaniesId,
+  useGetOffers,
+  useGetUsersMeBonusCards,
+  usePostUsersMeFollowsCompanyId,
+  useDeleteUsersMeFollowsCompanyId,
+  useGetUsersMe,
+  getGetUsersMeQueryKey,
+  getGetCompaniesIdQueryKey,
+  getGetOffersQueryKey,
+  getGetUsersMeBonusCardsQueryKey,
+} from "@workspace/api-client-react";
 import { useAuth } from "@/lib/auth-context";
 import { motion } from "framer-motion";
 import { Globe, Instagram, MapPin, Facebook } from "lucide-react";
+
+function getTier(points: number): string {
+  if (points >= 10) return 'Gold';
+  if (points >= 5) return 'Silver';
+  return 'Member';
+}
 
 function CircularProgress({ points, max = 10 }: { points: number; max?: number }) {
   const r = 44;
@@ -42,41 +48,45 @@ function CircularProgress({ points, max = 10 }: { points: number; max?: number }
 
 export default function CompanyPage() {
   const { id } = useParams<{ id: string }>();
-  const { currentUser, openLogin, refreshUser } = useAuth();
+  const { currentUser, openLogin } = useAuth();
+  const queryClient = useQueryClient();
 
-  const [company, setCompany] = useState<Company | null>(null);
-  const [offers, setOffers] = useState<Offer[]>([]);
-  const [bonusCard, setBonusCard] = useState<BonusCard | null>(null);
-  const [isFollowing, setIsFollowing] = useState(false);
-  const [notFound, setNotFound] = useState(false);
+  const { data: company, isError } = useGetCompaniesId(id!, {
+    query: { enabled: !!id, queryKey: getGetCompaniesIdQueryKey(id!) },
+  });
+  const { data: offers = [] } = useGetOffers({ companyId: id }, {
+    query: { enabled: !!id, queryKey: getGetOffersQueryKey({ companyId: id }) },
+  });
+  const { data: bonusCards = [] } = useGetUsersMeBonusCards({
+    query: { enabled: !!currentUser, queryKey: getGetUsersMeBonusCardsQueryKey() },
+  });
+  const { data: userData } = useGetUsersMe({ query: { enabled: !!currentUser, queryKey: getGetUsersMeQueryKey() } });
 
-  useEffect(() => {
-    if (!id) return;
-    const comp = getCompany(id);
-    if (!comp) { setNotFound(true); return; }
-    setCompany(comp);
-    setOffers(getOffers(id));
-    if (currentUser) {
-      setBonusCard(getBonusCard(currentUser.id, id));
-      const freshUser = getUser(currentUser.id);
-      setIsFollowing(freshUser?.followedCompanies.includes(id) ?? false);
-    }
-  }, [id, currentUser]);
+  const bonusCard = bonusCards.find((b) => b.companyId === id) ?? null;
+  const isFollowing = userData?.followedCompanies.includes(id!) ?? false;
+
+  const followMutation = usePostUsersMeFollowsCompanyId({
+    mutation: {
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetUsersMeQueryKey() }),
+    },
+  });
+  const unfollowMutation = useDeleteUsersMeFollowsCompanyId({
+    mutation: {
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetUsersMeQueryKey() }),
+    },
+  });
 
   const handleFollow = () => {
     if (!currentUser) { openLogin(); return; }
     if (!id) return;
     if (isFollowing) {
-      unfollowCompany(currentUser.id, id);
-      setIsFollowing(false);
+      unfollowMutation.mutate({ companyId: id });
     } else {
-      followCompany(currentUser.id, id);
-      setIsFollowing(true);
+      followMutation.mutate({ companyId: id });
     }
-    refreshUser();
   };
 
-  if (notFound) {
+  if (isError) {
     return (
       <div className="min-h-screen flex items-center justify-center text-[#1d1d1f] text-[17px]">
         Company not found.
