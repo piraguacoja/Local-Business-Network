@@ -160,19 +160,21 @@ export default function CompanyPage() {
           <p className="mt-3 text-[13px] text-muted-foreground">
             {merchant.stampGoal} stamps earns {merchant.rewardText}.
           </p>
-          {!currentUser && (
+          {!card && (
             <div className="mt-3 rounded-[var(--radius)] border border-dashed border-rule-strong bg-surface-2 p-4">
               <p className="text-[14px] text-ink-2">
-                Your stamps live on this device. Add an email so they survive a new phone.
+                {currentUser
+                  ? "You don’t have a card here yet."
+                  : "Register with Google or your email to collect stamps here."}
               </p>
-              <Button
-                size="sm"
-                onClick={openLogin}
-                className="mt-3 w-full"
-                data-testid="btn-login-for-points"
+              {/* One join flow everywhere: the same page the counter QR opens. */}
+              <Link
+                href={`/j/${merchant.joinSlug}?t=app`}
+                className={buttonClass("primary", "sm", "mt-3 w-full")}
+                data-testid="btn-get-card"
               >
-                Keep my stamps
-              </Button>
+                Get this card
+              </Link>
             </div>
           )}
         </aside>

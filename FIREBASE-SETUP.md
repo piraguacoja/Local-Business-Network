@@ -8,8 +8,16 @@ already runs end to end against the emulator without any of it.
 1. https://console.firebase.google.com → **Add project** → name it (e.g. `localnfc`).
    Google Analytics is not needed.
 2. **Build → Authentication → Get started**, then enable two providers:
-   - **Anonymous**
-   - **Email/Password** → and inside it switch on **Email link (passwordless sign-in)**
+   - **Email/Password** → and inside it switch on **Email link (passwordless sign-in)**.
+     Leave the password option itself off.
+   - **Google** → pick a support email and save.
+
+   Do **not** enable Anonymous. Customers are registered accounts, and the
+   rules refuse a profile to an anonymous session anyway.
+
+   Then **Authentication → Settings → Authorized domains**: add the domain the
+   app will be served from. `localhost` is there by default. Both email links
+   and Google sign-in fail on a domain that isn't listed.
 3. **Build → Firestore Database → Create database** → production mode, pick a
    region near your merchants (`europe-west1` for Spain).
 4. **Project settings → Your apps → Web (`</>`)** → register an app → copy the
@@ -93,6 +101,9 @@ properly rather than faked with a counter.
 
 ### Signing in locally
 
-The emulator never sends mail. Enter a name and email in the dialog and it shows
-the generated sign-in link directly — click it and the anonymous account is
-upgraded in place, keeping its uid and its stamps.
+The emulator never sends mail. Enter an email in the dialog and it shows the
+generated sign-in link directly; click it, then give a name.
+
+**Continue with Google** opens the emulator's stand-in account picker instead of
+real Google: choose **Add new account**, then **Auto-generate user information**
+(or type a name and email) and sign in. No Google account is involved.

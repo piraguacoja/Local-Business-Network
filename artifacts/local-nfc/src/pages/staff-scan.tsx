@@ -8,6 +8,7 @@ import {
   Gift,
   Keyboard,
   LogOut,
+  QrCode,
   ScanLine,
   Undo2,
   UserX,
@@ -221,6 +222,17 @@ export default function StaffScan() {
           >
             {claim.role === "owner" ? "Owner" : "Staff"}
           </span>
+          {claim.role === "owner" && (
+            <Link
+              href={`/m/poster/${claim.merchantId}`}
+              className={buttonClass("ghost", "icon")}
+              aria-label="Print the counter poster"
+              title="Print the counter poster"
+              data-testid="link-poster"
+            >
+              <QrCode size={17} aria-hidden="true" />
+            </Link>
+          )}
           <Link
             href="/"
             className={buttonClass("ghost", "icon")}

@@ -18,7 +18,14 @@ const realKey = import.meta.env.VITE_FIREBASE_API_KEY as string | undefined;
 export const usingEmulator = !realKey;
 
 const config: FirebaseOptions = usingEmulator
-  ? { projectId: 'demo-localnfc', apiKey: 'demo-key', appId: 'demo-app' }
+  ? {
+      projectId: 'demo-localnfc',
+      apiKey: 'demo-key',
+      appId: 'demo-app',
+      // Google sign-in (popup or redirect) refuses to start without one, even
+      // against the emulator. Email links don't need it, so its absence hides.
+      authDomain: 'demo-localnfc.firebaseapp.com',
+    }
   : {
       apiKey: realKey,
       authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,

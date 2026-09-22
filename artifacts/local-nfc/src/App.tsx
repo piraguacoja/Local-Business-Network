@@ -10,10 +10,11 @@ import { Footer } from "@/components/layout/footer";
 import Home from "@/pages/home";
 import Explore from "@/pages/explore";
 import CompanyPage from "@/pages/company";
-import NfcLanding from "@/pages/nfc";
+import JoinPage from "@/pages/join";
 import Profile from "@/pages/profile";
 import Admin from "@/pages/admin";
 import StaffScan from "@/pages/staff-scan";
+import Poster from "@/pages/poster";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -22,10 +23,13 @@ function Router() {
       <Route path="/" component={Home} />
       <Route path="/explore" component={Explore} />
       <Route path="/company/:id" component={CompanyPage} />
-      <Route path="/nfc/:slug" component={NfcLanding} />
+      <Route path="/j/:slug">{() => <JoinPage />}</Route>
+      {/* NFC tags printed before the join QR existed still land on the join page. */}
+      <Route path="/nfc/:slug">{() => <JoinPage viaNfc />}</Route>
       <Route path="/profile" component={Profile} />
       <Route path="/admin" component={Admin} />
       <Route path="/m/scan" component={StaffScan} />
+      <Route path="/m/poster/:merchantId">{() => <Poster />}</Route>
       <Route component={NotFound} />
     </Switch>
   );

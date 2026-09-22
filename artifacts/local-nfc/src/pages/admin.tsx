@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ChevronDown, ChevronUp, Lock, Plus, Trash2 } from "lucide-react";
+import { Link } from "wouter";
+import { ChevronDown, ChevronUp, Lock, Plus, QrCode, Trash2 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useAllOffers, useIsAdmin, useMerchants } from "@/lib/data/hooks";
 import {
@@ -217,7 +218,7 @@ export default function Admin() {
                     id="merchant-slug"
                     label="Slug"
                     required
-                    hint="Becomes the document id and the /nfc/<slug> address."
+                    hint="Becomes the document id and the /j/<slug> join address."
                     value={newMerchant.id}
                     onChange={(e) => setNewMerchant((p) => ({ ...p, id: e.target.value }))}
                     placeholder="cafe-nero"
@@ -328,12 +329,21 @@ export default function Admin() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[15px] font-semibold leading-tight">{m.name}</p>
                   <p className="text-[13px] text-muted-foreground">
-                    /nfc/{m.joinSlug} · {m.category} · {m.stampGoal} stamps
+                    /j/{m.joinSlug} · {m.category} · {m.stampGoal} stamps
                   </p>
                 </div>
                 <Chip tone={m.subscriptionActive ? "brand" : "neutral"}>
                   {m.subscriptionActive ? "Active" : "Inactive"}
                 </Chip>
+                <Link
+                  href={`/m/poster/${m.id}`}
+                  className={buttonClass("ghost", "sm")}
+                  aria-label={`Counter poster for ${m.name}`}
+                  data-testid={`link-poster-${m.id}`}
+                >
+                  <QrCode size={15} aria-hidden="true" />
+                  <span className="hidden sm:inline">Poster</span>
+                </Link>
               </li>
             ))}
           </ul>

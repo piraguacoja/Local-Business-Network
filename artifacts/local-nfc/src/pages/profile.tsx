@@ -35,10 +35,10 @@ export default function Profile() {
           icon={<Stamp size={18} aria-hidden="true" />}
           title="Your cards live here"
         titleAs="h1"
-          body="Your stamps are already saved on this device. Add an email and they follow you to a new phone — plus you get a card shops can scan."
+          body="Register with Google or your email — no password. You get one code every shop on the network can scan, and a card at each shop you join."
           action={
             <Button onClick={openLogin} data-testid="btn-profile-signin">
-              Set up your card
+              Sign in or register
             </Button>
           }
         />

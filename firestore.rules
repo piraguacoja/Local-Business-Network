@@ -23,6 +23,12 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
+    // Customers are registered accounts (email link or Google). An anonymous
+    // session may browse the public directory but never holds a profile.
+    function isRegistered() {
+      return signedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
     // Network operator. Still a document — it is the bootstrap path that grants
     // the first merchant owner, so it cannot itself depend on a claim.
     function isAdmin() {
@@ -40,9 +46,11 @@ service cloud.firestore {
     }
 
     // Fields a customer may set when first creating their own profile.
+    // joinedVia is absent on purpose: attribution is written by joinMerchant,
+    // or anyone could credit whichever shop they liked.
     function customerCreatableFields() {
       return ['displayName', 'email', 'avatar', 'identityToken', 'isAnonymous',
-              'followedMerchants', 'joinedVia', 'createdAt', 'updatedAt'];
+              'followedMerchants', 'createdAt', 'updatedAt'];
     }
 
     // Fields a customer may change afterwards. Deliberately excludes
@@ -86,7 +94,7 @@ service cloud.firestore {
       allow get: if isSelf(uid);
       allow list: if false;             // no enumerating the customer base
 
-      allow create: if isSelf(uid)
+      allow create: if isSelf(uid) && isRegistered()
         && request.resource.data.keys().hasOnly(customerCreatableFields())
         && request.resource.data.identityToken is string
         && request.resource.data.identityToken.size() >= 32;
@@ -115,6 +123,12 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Acquisition attribution, written by joinMerchant. Read by the merchant
+    // dashboard through the server in P5.
+    match /joins/{joinId} {
+      allow read, write: if false;
+    }
+
     // --------------------------------------------------------- identityIndex
     // identityToken → uid. This is what makes a static Wallet barcode safe:
     // the token is meaningless to anyone who cannot resolve it, and only the
@@ -122,7 +136,7 @@ service cloud.firestore {
     // can never read the map back.
     match /identityIndex/{token} {
       allow read: if false;
-      allow create: if signedIn()
+      allow create: if isRegistered()
         && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
         && isSelf(request.resource.data.uid);
       allow update, delete: if false;

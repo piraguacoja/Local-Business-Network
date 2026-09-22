@@ -89,3 +89,22 @@ const voidFn = httpsCallable<
 export async function voidStamp(eventId: string, reason?: string) {
   return (await voidFn({ eventId, reason })).data;
 }
+
+export interface JoinResult {
+  merchant: { id: string; name: string };
+  newCard: boolean;
+  newToNetwork: boolean;
+}
+
+const joinFn = httpsCallable<{ joinSlug: string; terminal?: string }, JoinResult>(
+  functions,
+  'joinMerchant',
+);
+
+/**
+ * Takes a card at a shop, from its counter QR or NFC tag. Grants no stamp —
+ * the QR is public, so the first stamp comes from staff at the till.
+ */
+export async function joinMerchant(joinSlug: string, terminal?: string | null) {
+  return (await joinFn({ joinSlug, terminal: terminal ?? undefined })).data;
+}

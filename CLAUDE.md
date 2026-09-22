@@ -33,7 +33,8 @@ pnpm run inspect
 
 # Integration test for every value-moving function: stamping (replay, cooldown,
 # full card, unknown code, no claim), redeeming (replay, card not full) and
-# undoing (cooldown handed back, repeat, colleague, spent stamp, other shop).
+# undoing (cooldown handed back, repeat, colleague, spent stamp, other shop) and
+# joining (attribution, rejoin, first touch wins, junk terminal, anonymous caller).
 pnpm --filter @workspace/scripts run test-scan
 
 # Dev-only grants
@@ -89,14 +90,27 @@ React 19, Vite, Tailwind CSS v4, Wouter, shadcn/ui, framer-motion.
 - `src/lib/data/hooks.ts` — realtime reads. Every hook is an `onSnapshot`
   subscription, so a stamp lands on the customer's screen with no refetch.
 - `src/lib/data/mutations.ts` — the writes a client is allowed to make.
-- `src/lib/auth-context.tsx` — anonymous-first auth.
+- `src/lib/auth-context.tsx` — registration (email link or Google) and the
+  sign-in dialog.
 
 **Emulator vs real project**: `src/lib/firebase.ts` switches on the presence of
 `VITE_FIREBASE_API_KEY`. Absent → emulator against `demo-localnfc`. Present →
 the real project from `.env.local` (see `artifacts/local-nfc/.env.example`).
+The emulator config carries an `authDomain` even though nothing is hosted
+there: Google sign-in refuses to start without one (`auth/auth-domain-config-required`),
+and because email links don't need it, a missing one only shows up on the
+Google button.
 
-**Routes** (Wouter): `/`, `/explore`, `/company/:id`, `/nfc/:slug`, `/profile`, `/admin`,
-and `/m/scan` — the staff till scanner.
+**Routes** (Wouter): `/`, `/explore`, `/company/:id`, `/profile`, `/admin`, plus:
+
+- `/j/:slug?t=<terminal>` — the join page. The counter poster's QR opens it.
+  Signed out: the shop and a **Join** button. Signed in: the card is taken
+  automatically and the scan code is shown. `/nfc/:slug` renders the same page
+  with the terminal recorded as `nfc`. A shop's page links here too
+  ("Get this card"), so there is one join flow everywhere.
+- `/m/scan` — the staff till scanner.
+- `/m/poster/:merchantId` — the printable counter poster, with a field for the
+  terminal it will stand at.
 
 **Staff routes (`/m/*`) render without the customer chrome.** `App.tsx` switches
 shells on the path: no navbar, no footer, no bottom tab bar. A till screen with
@@ -117,6 +131,12 @@ failed exactly this way during P1.
   document id. The replay check runs *before* the cooldown check, so retrying a
   successful scan returns the original success rather than a confusing refusal.
 - `setStaffRole` — owner claim required. Sets the custom claim and the roster row.
+- `joinMerchant` — a registered customer takes a card at a shop, by `joinSlug`.
+  Creates the card at **zero** stamps, follows the shop, and records
+  attribution: `customers.joinedVia` (first touch wins — never overwritten) and
+  a `joins/{uid}_{merchantId}` row. It grants no stamp on purpose: the join QR
+  is printed on a poster, so anything it grants can be claimed from a photo of
+  it. Refuses anonymous sessions and accounts with no profile yet.
 - `redeemReward` — the second beat of a reward. A scan that finds a full card
   only *reports* `REWARD_DUE`; nothing is spent until staff hand the item over
   and confirm. Takes the customer's **code, not their uid**, so a reward can only
@@ -141,6 +161,8 @@ A card's only status is `rewardsClaimed`. There are no tiers.
   128-bit token, never the uid. `identityIndex/{token} → uid` is server-read
   only. Adding stamps may be code-only; spending a reward takes a second
   confirmation.
+- **Attribution is server-written.** `joinedVia` is not a client-creatable field
+  on `customers`, or anyone could credit whichever shop they liked.
 - **Verify data with `pnpm run inspect`, not `curl`.** The emulator's REST API
   enforces rules, so curling `customers` or `identityIndex` returns an empty
   body — which reads exactly like an empty collection and is not one.
@@ -156,15 +178,25 @@ like an app bug and is not one.
 
 ## Auth model
 
-Everyone is signed in from the first paint, **anonymously** — that is what lets
-a card exist before a name does. Claiming an account sends an email sign-in link
-and upgrades the *same* uid via `linkWithCredential`, so anonymous stamps carry
-over with no merge step. In the emulator no mail is sent; the login dialog
-surfaces the generated link directly.
+**Customers are registered accounts** — an email sign-in link (no password) or
+Google. There is no anonymous session: anyone can browse the directory, but a
+card and a scan code exist only after registering. The rules enforce it
+(`isRegistered()` on customer and `identityIndex` creation), and an anonymous
+session left over from an older build is signed out on load.
 
-`useAuth()` gives `uid` (always present), `profile` (the customer doc, claimed or
-not) and `currentUser` (the profile once it has a name — this is what page-level
-signed-in / signed-out branches test).
+The customer document is created on first sign-in. Google usually supplies a
+name; the email-link path does not, so the dialog asks "What should shops call
+you?" before the account counts as signed in. The email link returns to the
+exact page it was requested from — a join link keeps its shop and `?t=` — and
+the sign-in parameters are stripped from the URL afterwards.
+
+In the emulator no mail is sent: the dialog shows the generated link. Google
+opens the emulator's fake account picker, not real Google.
+
+`useAuth()` gives `uid` (null when signed out), `profile` (the customer doc) and
+`currentUser` (the profile once it has a name — this is what page-level
+signed-in / signed-out branches test). `openLogin("Join Café Nero")` sets the
+dialog heading; passing it straight to `onClick` is safe.
 
 ## Access model
 

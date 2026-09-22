@@ -4,9 +4,10 @@ import { connect, report } from './admin-app.js';
 
 /* Integration test for the value-moving functions against the emulator:
    scanCustomer (stamp, replay, cooldown, full card, unknown code, no claim),
-   redeemReward (spend, replay, not full) and voidStamp (undo, cooldown handed
-   back, repeat, a colleague's stamp, a spent stamp, another shop). Run after
-   `seed`. */
+   redeemReward (spend, replay, not full), voidStamp (undo, cooldown handed
+   back, repeat, a colleague's stamp, a spent stamp, another shop) and
+   joinMerchant (attribution, rejoin, first touch wins, junk terminal, anonymous
+   caller, no profile). Run after `seed`. */
 
 const FN_BASE = 'http://127.0.0.1:5101/demo-localnfc/europe-west1';
 const FN = `${FN_BASE}/scanCustomer`;
@@ -192,6 +193,74 @@ await cardRef.set({ stamps: 10 }, { merge: true });
 await redeem(crypto.randomUUID());
 const spentVoid = await voidIt(String(rescan.eventId));
 check('refused', spentVoid.error?.status, 'FAILED_PRECONDITION');
+
+// --- joinMerchant ------------------------------------------------------------
+const joinerUid = `joiner-${Date.now()}`;
+const joinerToken = crypto.randomUUID();
+await db.collection('customers').doc(joinerUid).set({
+  displayName: 'Pau Serra',
+  email: 'pau@example.com',
+  avatar: '',
+  identityToken: joinerToken,
+  isAnonymous: false,
+  followedMerchants: [],
+  createdAt: FieldValue.serverTimestamp(),
+  updatedAt: FieldValue.serverTimestamp(),
+});
+await getAuth(app).createUser({ uid: joinerUid, email: `j-${Date.now()}@example.com` });
+const joinerCustom = await getAuth(app).createCustomToken(joinerUid);
+const joinerId = ((await (await fetch(`${AUTH}/accounts:signInWithCustomToken?key=demo`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ token: joinerCustom, returnSecureToken: true }),
+})).json()) as { idToken: string }).idToken;
+const join = (joinSlug: string, terminal: string | undefined, token = joinerId) =>
+  call('joinMerchant', { joinSlug, terminal }, token);
+const joinerDoc = () => db.collection('customers').doc(joinerUid).get();
+
+console.log('\n15. joining a shop that does not exist');
+check('refused', (await join('no-such-shop', 'counter')).error?.status, 'NOT_FOUND');
+
+console.log('\n16. first join, from till-2');
+const first16 = (await join('cafe-nero', 'till-2')).result!;
+check('new card', first16.newCard, true);
+check('new to the network', first16.newToNetwork, true);
+const joinedCard = await db.collection('customers').doc(joinerUid)
+  .collection('cards').doc('cafe-nero').get();
+check('card starts at zero — joining grants no stamp', joinedCard.data()?.stamps, 0);
+const via = (await joinerDoc()).data()?.joinedVia;
+check('attributed to the shop', via?.merchantId, 'cafe-nero');
+check('attributed to the till', via?.terminal, 'till-2');
+check('follows the shop', (await joinerDoc()).data()?.followedMerchants, ['cafe-nero']);
+const joinRow = await db.collection('joins').doc(`${joinerUid}_cafe-nero`).get();
+check('join recorded for the merchant', joinRow.data()?.newToNetwork, true);
+
+console.log('\n17. scanning the poster again');
+const again17 = (await join('cafe-nero', 'till-2')).result!;
+check('no second card', again17.newCard, false);
+
+console.log('\n18. joining a second shop — first touch keeps the credit');
+const second = (await join('green-grocer', 'counter')).result!;
+check('new card', second.newCard, true);
+check('not new to the network', second.newToNetwork, false);
+check('credit stays with the first shop', (await joinerDoc()).data()?.joinedVia?.merchantId, 'cafe-nero');
+
+console.log('\n19. a junk terminal is dropped, not stored');
+await join('sharp-barber', '<script>alert(1)</script>');
+const junk = await db.collection('joins').doc(`${joinerUid}_sharp-barber`).get();
+check('terminal stored as null', junk.data()?.terminal, null);
+
+console.log('\n20. an anonymous session cannot hold a card');
+const anon = (await (await fetch(`${AUTH}/accounts:signUp?key=demo`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ returnSecureToken: true }),
+})).json()) as { idToken: string };
+check('refused', (await join('cafe-nero', 'counter', anon.idToken)).error?.status, 'FAILED_PRECONDITION');
+
+console.log('\n21. an account with no profile yet');
+const bare = await signIn(null);
+check('refused', (await join('cafe-nero', 'counter', bare)).error?.status, 'FAILED_PRECONDITION');
 
 console.log(`\n${failures === 0 ? '✓ all checks passed' : `✗ ${failures} check(s) failed`}`);
 process.exit(failures === 0 ? 0 : 1);
