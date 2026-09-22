@@ -56,6 +56,10 @@ pnpm run rules:deploy
 
 # Production build — targets localnfc-network via .env.production.local
 pnpm --filter @workspace/local-nfc run build
+
+# Build and publish to https://localnfc-network.web.app (hosting + rules + indexes).
+# Functions are NOT included — they need the Blaze plan.
+pnpm run deploy:web
 ```
 
 Note: pnpm 11 runs a silent `pnpm install` before every `pnpm run`. That inner

@@ -14,7 +14,7 @@ The real project exists: **`localnfc-network`** (display name LocalNFC), alias
 | Security rules + indexes | ✅ deployed with `pnpm run rules:deploy` |
 | Authentication | ✅ Email link + Google on, Anonymous off (console, 22 Sep) |
 | Cloud Functions | ⏳ needs the Blaze plan |
-| Hosting | ⏳ not set up yet |
+| Hosting | ✅ https://localnfc-network.web.app — `pnpm run deploy:web` |
 
 **Authentication was started from the console**, deliberately: the API route
 that could do it from the CLI upgrades the project to Identity Platform, which
@@ -27,8 +27,13 @@ Firestore (never the emulator), the Google button reaches accounts.google.com,
 no console errors, and the dev-only `window.__lnfc` handle is absent.
 
 **What works on the real project today:** browsing and signing in. Joining a
-shop, stamping, rewards and staff roles are Cloud Functions, so they wait for
-Blaze. The directory is empty until shops are added.
+shop, stamping, rewards, staff roles, the dashboard and the GDPR export/delete
+are Cloud Functions, so they wait for Blaze. The directory is empty until shops
+are added.
+
+Hosting sends every path to `index.html` (so `/j/<slug>` links from posters
+work) with `Cache-Control: no-cache`, so a redeploy shows up immediately; the
+content-hashed files under `/assets/` are cached for a year.
 
 **Which config the app uses:** `pnpm --filter @workspace/local-nfc run dev`
 always uses the emulator. `run build` (and `run serve`, which previews that
