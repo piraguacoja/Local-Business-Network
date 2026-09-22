@@ -14,10 +14,12 @@ import {
   toCustomer,
   toMerchant,
   toOffer,
+  toReviewAsk,
   type Card,
   type CustomerProfile,
   type Merchant,
   type Offer,
+  type ReviewAsk,
 } from './types';
 
 /* =============================================================================
@@ -131,6 +133,14 @@ export function useMyCards(uid: string | null): Result<Card[]> {
     [uid],
   );
   return useCollection(q, toCard);
+}
+
+export function useReviewAsks(uid: string | null): Result<ReviewAsk[]> {
+  const q = useMemo(
+    () => (uid ? query(collection(db, 'customers', uid, 'reviewAsks')) : null),
+    [uid],
+  );
+  return useCollection(q, toReviewAsk);
 }
 
 /* --------------------------------------------------------------- customer */

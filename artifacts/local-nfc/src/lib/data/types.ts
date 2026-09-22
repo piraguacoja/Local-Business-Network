@@ -39,6 +39,43 @@ export interface Merchant {
   /** Minimum gap between two stamps for the same customer here. */
   stampCooldownMinutes: number;
   locations: MerchantLocation[];
+  /**
+   * The shop's Google Place ID. Present → returning customers are invited to
+   * review the shop. Absent → they are never asked. Nothing is ever offered in
+   * exchange: incentivised reviews breach Google's policy and, in the EU, the
+   * Omnibus Directive — the penalty would land on the shop.
+   */
+  googlePlaceId: string;
+}
+
+/** Where a review ask sent the customer. Empty when the shop has no Place ID. */
+export function reviewUrl(merchant: Pick<Merchant, 'googlePlaceId'>): string {
+  const id = merchant.googlePlaceId?.trim();
+  return id ? `https://search.google.com/local/writereview?placeid=${encodeURIComponent(id)}` : '';
+}
+
+/**
+ * One row per customer per shop, written by the customer's own client.
+ * `asked` is the last time we showed the invitation; `snoozeUntil` is when we
+ * may show it again. "Tapped" and "never" both end the asking for good — we
+ * cannot tell whether a review was actually written, and it is not our
+ * business to check.
+ */
+export interface ReviewAsk {
+  merchantId: string;
+  status: 'asked' | 'tapped' | 'later' | 'never';
+  askedAt: string | null;
+  snoozeUntil: string | null;
+}
+
+export function toReviewAsk(snap: Snap): ReviewAsk {
+  const d = snap.data();
+  return {
+    merchantId: snap.id,
+    status: d.status ?? 'asked',
+    askedAt: iso(d.askedAt),
+    snoozeUntil: iso(d.snoozeUntil),
+  };
 }
 
 export interface Offer {
@@ -105,6 +142,7 @@ export function toMerchant(snap: Snap): Merchant {
     rewardText: d.rewardText ?? 'a reward',
     stampCooldownMinutes: d.stampCooldownMinutes ?? 240,
     locations: d.locations ?? [],
+    googlePlaceId: d.googlePlaceId ?? '',
   };
 }
 

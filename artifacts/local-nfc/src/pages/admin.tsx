@@ -47,6 +47,7 @@ const EMPTY_MERCHANT = {
   website: "",
   instagram: "",
   mapsUrl: "",
+  googlePlaceId: "",
 };
 const EMPTY_OFFER = { merchantId: "", title: "", description: "", expiresAt: "" };
 
@@ -101,6 +102,7 @@ export default function Admin() {
         rewardText: newMerchant.rewardText.trim() || "a reward",
         stampCooldownMinutes: 240,
         locations: [],
+        googlePlaceId: newMerchant.googlePlaceId.trim(),
         socialLinks: {
           website: newMerchant.website.trim() || undefined,
           instagram: newMerchant.instagram.trim() || undefined,
@@ -292,6 +294,18 @@ export default function Admin() {
                     value={newMerchant.instagram}
                     onChange={(e) => setNewMerchant((p) => ({ ...p, instagram: e.target.value }))}
                     placeholder="cafenero"
+                  />
+                  <TextField
+                    id="merchant-place-id"
+                    label="Google Place ID"
+                    className="sm:col-span-2"
+                    hint="Optional. With it, customers who come back are invited to review the shop on Google — never in exchange for anything. Find it at developers.google.com/maps/documentation/places/web-service/place-id"
+                    value={newMerchant.googlePlaceId}
+                    onChange={(e) =>
+                      setNewMerchant((p) => ({ ...p, googlePlaceId: e.target.value }))
+                    }
+                    placeholder="ChIJ…"
+                    data-testid="input-company-placeid"
                   />
                 </div>
                 <div className="flex gap-2">

@@ -50,6 +50,11 @@ export interface DashboardResult {
     staff: string | null;
     voided?: boolean;
   }[];
+  /**
+   * Google review invitations. `tapped` is how many customers opened the
+   * review form — whether they wrote one is between them and Google.
+   */
+  reviews: { configured: boolean; asked: number; tapped: number; declined: number };
   network: {
     /** Customers who hold a card here but were brought onto the network by another shop. */
     cameFrom: { merchantId: string; name: string; customers: number }[];
@@ -92,8 +97,15 @@ export const merchantDashboard = onCall<unknown, Promise<DashboardResult>>(async
   const now = new Date();
   const since = Timestamp.fromMillis(now.getTime() - DAYS * 86_400_000);
 
-  const [eventsSnap, redemptionsSnap, joinsSnap, cardholdersAgg, rosterSnap, allJoinsSnap] =
-    await Promise.all([
+  const [
+    eventsSnap,
+    redemptionsSnap,
+    joinsSnap,
+    cardholdersAgg,
+    rosterSnap,
+    allJoinsSnap,
+    reviewAsksSnap,
+  ] = await Promise.all([
       db.collection('stampEvents')
         .where('merchantId', '==', merchantId)
         .where('at', '>=', since)
@@ -114,6 +126,7 @@ export const merchantDashboard = onCall<unknown, Promise<DashboardResult>>(async
       db.collection('merchants').doc(merchantId).collection('staff').get(),
       // All-time joins at this shop, for the network view.
       db.collection('joins').where('merchantId', '==', merchantId).get(),
+      db.collectionGroup('reviewAsks').where('merchantId', '==', merchantId).get(),
     ]);
 
   // ------------------------------------------------------------ day buckets
@@ -286,6 +299,8 @@ export const merchantDashboard = onCall<unknown, Promise<DashboardResult>>(async
       .map(([id, customers]) => ({ merchantId: id, name: otherNames.get(id) ?? id, customers }))
       .sort((a, b) => b.customers - a.customers);
 
+  const reviewStatuses = reviewAsksSnap.docs.map((d) => String(d.data().status ?? 'asked'));
+
   return {
     merchant: { id: merchantId, name: String(m.name ?? ''), stampGoal: Number(m.stampGoal ?? 10) },
     timezone: tz,
@@ -307,6 +322,12 @@ export const merchantDashboard = onCall<unknown, Promise<DashboardResult>>(async
       .sort((a, b) => b.joins - a.joins),
     staff,
     recent,
+    reviews: {
+      configured: !!m.googlePlaceId,
+      asked: reviewStatuses.length,
+      tapped: reviewStatuses.filter((s) => s === 'tapped').length,
+      declined: reviewStatuses.filter((s) => s === 'never').length,
+    },
     network: { cameFrom: rank(cameFromCounts), wentOn: rank(wentOnCounts), broughtIn: broughtIn.length },
   };
 });

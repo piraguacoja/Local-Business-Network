@@ -1,18 +1,20 @@
 import { Link } from "wouter";
 import { Nfc, QrCode, Search, Ticket } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
-import { useMerchants, useMyCards, useOffers } from "@/lib/data/hooks";
+import { useMerchants, useMyCards, useOffers, useReviewAsks } from "@/lib/data/hooks";
 import { isLive, type Merchant } from "@/lib/data/types";
 import { Button, buttonClass, EmptyState, PageHeader, SectionHeading } from "@/components/app/kit";
 import { StampCard } from "@/components/app/stamp-card";
 import { brandFrom } from "@/lib/brand";
 import { BusinessCard, OfferCard } from "@/components/app/business-card";
+import { ReviewAskCard, pickReviewAsk } from "@/components/app/review-ask";
 
 export default function Home() {
   const { uid, currentUser, openLogin } = useAuth();
   const { data: merchants } = useMerchants();
   const { data: allOffers } = useOffers();
   const { data: cards } = useMyCards(uid);
+  const { data: reviewAsks } = useReviewAsks(uid);
 
   const byId = (id: string): Merchant | undefined => merchants.find((m) => m.id === id);
   const followedIds = currentUser?.followedMerchants ?? [];
@@ -57,6 +59,20 @@ export default function Home() {
           </>
         }
       />
+
+      {/* One invitation at a time, for the shop they were at most recently. */}
+      {(() => {
+        const ask = uid ? pickReviewAsk(merchants, cards, reviewAsks) : null;
+        return ask ? (
+          <ReviewAskCard
+            uid={uid!}
+            merchant={ask.merchant}
+            card={ask.card}
+            reason={ask.reason}
+            className="mb-8"
+          />
+        ) : null;
+      })()}
 
       {readyCount > 0 && (
         <div

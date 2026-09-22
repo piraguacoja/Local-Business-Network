@@ -11,7 +11,7 @@ import {
   Timestamp,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import type { Merchant, Offer } from './types';
+import type { Merchant, Offer, ReviewAsk } from './types';
 
 /* =============================================================================
    Writes a client is allowed to make.
@@ -80,4 +80,31 @@ export async function setOfferActive(id: string, isActive: boolean): Promise<voi
 
 export async function deleteOffer(id: string): Promise<void> {
   await deleteDoc(doc(db, 'offers', id));
+}
+
+/* ----------------------------------------------------------- review asks */
+
+/**
+ * Remembers that this customer was invited to review this shop, and what they
+ * did about it. The row is theirs: it lives under their own document and only
+ * they can write it.
+ *
+ * "later" snoozes for `snoozeDays`; "tapped" and "never" stop the asking for
+ * good. We record that the invitation was *opened*, never whether a review was
+ * written — Google does not tell us, and making it conditional would breach
+ * their policy anyway.
+ */
+export async function recordReviewAsk(
+  uid: string,
+  merchantId: string,
+  status: ReviewAsk['status'],
+  snoozeDays = 0,
+): Promise<void> {
+  const snoozeUntil =
+    snoozeDays > 0 ? Timestamp.fromMillis(Date.now() + snoozeDays * 86_400_000) : null;
+  await setDoc(
+    doc(db, 'customers', uid, 'reviewAsks', merchantId),
+    { merchantId, status, askedAt: serverTimestamp(), snoozeUntil },
+    { merge: true },
+  );
 }

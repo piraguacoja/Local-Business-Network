@@ -227,6 +227,27 @@ and is **also applied by an inline script in `index.html` before first paint** �
 keep the two in step, or a customer opening their card at night gets a white
 flash. Dark values live under `.dark` in `src/index.css`.
 
+## Google reviews
+
+Merchants may hold a `googlePlaceId`. With one, a customer is invited to review
+that shop — **once**, after their second stamp there or after a reward — from
+`components/app/review-ask.tsx`, shown on the home screen and the shop's card.
+
+Three rules, and they are not style preferences:
+
+- **Never offer anything in exchange.** Not a stamp, not a draw, not "help us
+  and we'll help you". Incentivised reviews breach Google's policy and, in the
+  EU, the Omnibus Directive; the penalty lands on the merchant, not on us.
+- **Never ask only the customers likely to be positive.** That is review
+  gating, and it breaches the same policy. Everyone eligible is asked.
+- **Never make anything conditional on a review being written.** Google does
+  not tell us whether one was, `reviewAsks` records only that the invitation
+  was shown and whether it was opened, and the dashboard says exactly that.
+
+`customers/{uid}/reviewAsks/{merchantId}` is client-written (it carries no
+value) and rule-limited to the four statuses. "Not now" snoozes 90 days;
+"tapped" and "never" end it for good.
+
 ## Rules you must not break
 
 - **A stamp is never a client-side write.** `customers/{uid}/cards/**` is

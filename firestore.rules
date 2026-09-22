@@ -110,6 +110,21 @@ service cloud.firestore {
         allow read: if isSelf(uid);
         allow write: if false;          // ← the rule that matters
       }
+
+      // -------------------------------------------------------- reviewAsks
+      // Whether this customer has been invited to review a shop, and what they
+      // did about it. Theirs to write — it carries no value, and keeping it
+      // client-side is what lets the invitation be decided on the device
+      // without a round trip. Merchants read only the aggregate, through
+      // merchantDashboard.
+      match /reviewAsks/{merchantId} {
+        allow read: if isSelf(uid);
+        allow write: if isSelf(uid)
+          && request.resource.data.keys().hasOnly(
+               ['merchantId', 'status', 'askedAt', 'snoozeUntil'])
+          && request.resource.data.merchantId == merchantId
+          && request.resource.data.status in ['asked', 'tapped', 'later', 'never'];
+      }
     }
 
     // ------------------------------------------------------------ the ledger

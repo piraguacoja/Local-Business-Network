@@ -378,5 +378,25 @@ check('same customer', (fresh.customer as { name: string }).name, 'Ivet Camps');
 console.log('\n34. rotating twice in a row is refused');
 check('refused', (await call('rotateIdentityCode', {}, rotId)).error?.status, 'RESOURCE_EXHAUSTED');
 
+// --- review asks ----------------------------------------------------------------
+console.log('\n35. the dashboard counts review invitations');
+await db.collection('merchants').doc(MERCHANT).set({ googlePlaceId: 'ChIJtest' }, { merge: true });
+const asker = `reviewer-${Date.now()}`;
+await db.collection('customers').doc(asker).collection('reviewAsks').doc(MERCHANT)
+  .set({ merchantId: MERCHANT, status: 'tapped', askedAt: FieldValue.serverTimestamp(), snoozeUntil: null });
+await db.collection('customers').doc(`${asker}-b`).collection('reviewAsks').doc(MERCHANT)
+  .set({ merchantId: MERCHANT, status: 'asked', askedAt: FieldValue.serverTimestamp(), snoozeUntil: null });
+await db.collection('customers').doc(`${asker}-c`).collection('reviewAsks').doc('green-grocer')
+  .set({ merchantId: 'green-grocer', status: 'tapped', askedAt: FieldValue.serverTimestamp(), snoozeUntil: null });
+const withReviews = (await call('merchantDashboard', {}, idToken)).result as Record<string, any>;
+check('place id detected', withReviews.reviews.configured, true);
+check('counts invitations for this shop only', withReviews.reviews.asked, 2);
+check('counts tap-throughs', withReviews.reviews.tapped, 1);
+
+console.log('\n36. another shop\'s invitations are not counted here');
+const grocerDash = (await call('merchantDashboard', {}, grocerOwner)).result as Record<string, any>;
+check('green grocer sees only its own', grocerDash.reviews.tapped, 1);
+check('and none of café nero\'s', grocerDash.reviews.asked, 1);
+
 console.log(`\n${failures === 0 ? '✓ all checks passed' : `✗ ${failures} check(s) failed`}`);
 process.exit(failures === 0 ? 0 : 1);

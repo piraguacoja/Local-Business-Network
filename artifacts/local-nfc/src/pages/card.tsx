@@ -3,13 +3,14 @@ import { Link, useParams } from "wouter";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, Check, Gift, QrCode, Stamp, Store } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
-import { useMerchant, useMyCards, useOffers } from "@/lib/data/hooks";
+import { useMerchant, useMyCards, useOffers, useReviewAsks } from "@/lib/data/hooks";
 import { isLive } from "@/lib/data/types";
 import { brandFrom } from "@/lib/brand";
 import { useWakeLock } from "@/lib/use-wake-lock";
 import { Button, EmptyState, SectionHeading, buttonClass } from "@/components/app/kit";
 import { StampCard } from "@/components/app/stamp-card";
 import { OfferCard } from "@/components/app/business-card";
+import { ReviewAskCard, askReason } from "@/components/app/review-ask";
 
 /* =============================================================================
    The establishment card — one shop's card, in that shop's colours.
@@ -45,6 +46,7 @@ export default function CardPage() {
   const { data: merchant, loading } = useMerchant(merchantId);
   const { data: cards, loading: cardsLoading } = useMyCards(uid);
   const { data: allOffers } = useOffers(merchantId);
+  const { data: reviewAsks } = useReviewAsks(uid);
 
   const card = cards.find((c) => c.merchantId === merchantId);
   useWakeLock(!!card);
@@ -235,6 +237,23 @@ export default function CardPage() {
           }
         />
       </dl>
+
+      {(() => {
+        const reason = askReason(
+          merchant,
+          card,
+          reviewAsks.find((r) => r.merchantId === merchant.id),
+        );
+        return reason && uid ? (
+          <ReviewAskCard
+            uid={uid}
+            merchant={merchant}
+            card={card}
+            reason={reason}
+            className="mt-8"
+          />
+        ) : null;
+      })()}
 
       {offers.length > 0 && (
         <section className="mt-10">
