@@ -149,6 +149,13 @@ export default function JoinPage({ viaNfc = false }: { viaNfc?: boolean }) {
           <div className="mt-3">
             <IdentityCode token={profile.identityToken} name={currentUser.displayName ?? ""} />
           </div>
+          <Link
+            href={`/card/${merchant.id}`}
+            className={buttonClass("primary", "md", "mt-4 w-full")}
+            data-testid="btn-open-card"
+          >
+            Open my {merchant.name} card
+          </Link>
         </>
       ) : currentUser ? (
         <div className="mt-6 rounded-[var(--radius)] border border-rule bg-surface-2 p-5 text-center">

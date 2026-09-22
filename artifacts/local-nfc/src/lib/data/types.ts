@@ -59,6 +59,9 @@ export interface Card {
   lifetimeStamps: number;
   rewardsClaimed: number;
   lastStampAt: string | null;
+  lastRedeemedAt: string | null;
+  /** Set by joinMerchant. Null on cards that predate P3. */
+  joinedAt: string | null;
 }
 
 export interface CustomerProfile {
@@ -126,6 +129,8 @@ export function toCard(snap: Snap): Card {
     lifetimeStamps: d.lifetimeStamps ?? 0,
     rewardsClaimed: d.rewardsClaimed ?? 0,
     lastStampAt: iso(d.lastStampAt),
+    lastRedeemedAt: iso(d.lastRedeemedAt),
+    joinedAt: iso(d.joinedAt),
   };
 }
 

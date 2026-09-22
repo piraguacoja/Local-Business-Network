@@ -160,6 +160,15 @@ export default function CompanyPage() {
           <p className="mt-3 text-[13px] text-muted-foreground">
             {merchant.stampGoal} stamps earns {merchant.rewardText}.
           </p>
+          {card && (
+            <Link
+              href={`/card/${merchant.id}`}
+              className={buttonClass("primary", "sm", "mt-3 w-full")}
+              data-testid="btn-open-card"
+            >
+              Open my card
+            </Link>
+          )}
           {!card && (
             <div className="mt-3 rounded-[var(--radius)] border border-dashed border-rule-strong bg-surface-2 p-4">
               <p className="text-[14px] text-ink-2">

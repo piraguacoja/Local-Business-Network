@@ -11,6 +11,7 @@ import Home from "@/pages/home";
 import Explore from "@/pages/explore";
 import CompanyPage from "@/pages/company";
 import JoinPage from "@/pages/join";
+import CardPage from "@/pages/card";
 import Profile from "@/pages/profile";
 import Admin from "@/pages/admin";
 import StaffScan from "@/pages/staff-scan";
@@ -26,6 +27,7 @@ function Router() {
       <Route path="/j/:slug">{() => <JoinPage />}</Route>
       {/* NFC tags printed before the join QR existed still land on the join page. */}
       <Route path="/nfc/:slug">{() => <JoinPage viaNfc />}</Route>
+      <Route path="/card/:merchantId">{() => <CardPage />}</Route>
       <Route path="/profile" component={Profile} />
       <Route path="/admin" component={Admin} />
       <Route path="/m/scan" component={StaffScan} />

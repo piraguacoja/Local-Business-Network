@@ -10,6 +10,7 @@ import {
   buttonClass,
 } from "@/components/app/kit";
 import { StampCard } from "@/components/app/stamp-card";
+import { brandFrom } from "@/lib/brand";
 import { IdentityCode } from "@/components/app/identity-code";
 import { initialsOf } from "@/components/layout/navbar";
 
@@ -125,7 +126,7 @@ export default function Profile() {
               return (
                 <Link
                   key={card.id}
-                  href={`/company/${card.merchantId}`}
+                  href={`/card/${card.merchantId}`}
                   className="block"
                   data-testid={`card-bonus-${card.id}`}
                 >
@@ -134,6 +135,8 @@ export default function Profile() {
                     rewardsClaimed={card.rewardsClaimed}
                     goal={merchant?.stampGoal ?? 10}
                     companyName={merchant?.name ?? "Unknown business"}
+                    brand={merchant ? brandFrom(merchant.brandColor) : undefined}
+                    logo={merchant?.logo}
                     compact
                   />
                 </Link>

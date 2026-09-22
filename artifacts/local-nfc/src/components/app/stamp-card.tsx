@@ -1,7 +1,8 @@
 import { motion } from "framer-motion";
 import { Check, Gift } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Chip } from "./kit";
+import type { Brand } from "@/lib/brand";
+import { BizMark, Chip } from "./kit";
 
 export const STAMP_GOAL = 10;
 
@@ -23,6 +24,13 @@ interface StampCardProps {
   celebrate?: boolean;
   /** Rewards already claimed on this card — the only "status" a stamp card has. */
   rewardsClaimed?: number;
+  /**
+   * The shop's colours, from brandFrom(). Paints the header band and the
+   * next-stamp ring. Earned stamps stay amber: that colour means earned value
+   * everywhere in the product, whoever's card it is.
+   */
+  brand?: Brand;
+  logo?: string;
   className?: string;
 }
 
@@ -33,6 +41,8 @@ export function StampCard({
   compact = false,
   celebrate = false,
   rewardsClaimed = 0,
+  brand,
+  logo,
   className,
 }: StampCardProps) {
   const earned = Math.min(points, goal);
@@ -48,31 +58,61 @@ export function StampCard({
       )}
       data-testid="stamp-card"
     >
-      <div className={cn("flex items-center justify-between gap-3", compact ? "px-4 pt-4" : "px-5 pt-5")}>
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-            Loyalty card
-          </p>
-          <p className={cn("font-display font-bold truncate", compact ? "text-[15px]" : "text-[17px]")}>
-            {companyName ?? "Your visits"}
-          </p>
+      {brand ? (
+        <div
+          className={cn("flex items-center gap-3", compact ? "px-4 py-3" : "px-5 py-4")}
+          style={{ backgroundColor: brand.base, color: brand.on }}
+        >
+          <span className="shrink-0 rounded-[10px] bg-surface p-0.5">
+            <BizMark name={companyName ?? ""} logo={logo} size={compact ? 32 : 40} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] opacity-80">
+              Loyalty card
+            </p>
+            <p className={cn("font-display font-bold truncate", compact ? "text-[15px]" : "text-[18px]")}>
+              {companyName ?? "Your visits"}
+            </p>
+          </div>
+          {complete ? (
+            <Chip tone="earned">
+              <Gift size={12} aria-hidden="true" /> Reward ready
+            </Chip>
+          ) : rewardsClaimed > 0 ? (
+            <span className="shrink-0 rounded-full px-2.5 py-1 text-[12px] font-semibold ring-1 ring-current">
+              {rewardsClaimed} reward{rewardsClaimed === 1 ? "" : "s"} earned
+            </span>
+          ) : null}
         </div>
-        {complete ? (
-          <Chip tone="earned">
-            <Gift size={12} aria-hidden="true" /> Reward ready
-          </Chip>
-        ) : rewardsClaimed > 0 ? (
-          <Chip tone="neutral">
-            {rewardsClaimed} reward{rewardsClaimed === 1 ? "" : "s"} earned
-          </Chip>
-        ) : null}
-      </div>
+      ) : (
+        <>
+          <div className={cn("flex items-center justify-between gap-3", compact ? "px-4 pt-4" : "px-5 pt-5")}>
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                Loyalty card
+              </p>
+              <p className={cn("font-display font-bold truncate", compact ? "text-[15px]" : "text-[17px]")}>
+                {companyName ?? "Your visits"}
+              </p>
+            </div>
+            {complete ? (
+              <Chip tone="earned">
+                <Gift size={12} aria-hidden="true" /> Reward ready
+              </Chip>
+            ) : rewardsClaimed > 0 ? (
+              <Chip tone="neutral">
+                {rewardsClaimed} reward{rewardsClaimed === 1 ? "" : "s"} earned
+              </Chip>
+            ) : null}
+          </div>
 
-      {/* Tear line — the perforation on the paper card. */}
-      <div
-        aria-hidden="true"
-        className={cn("border-t border-dashed border-rule-strong", compact ? "mt-4" : "mt-5")}
-      />
+          {/* Tear line — the perforation on the paper card. */}
+          <div
+            aria-hidden="true"
+            className={cn("border-t border-dashed border-rule-strong", compact ? "mt-4" : "mt-5")}
+          />
+        </>
+      )}
 
       <div className={cn(compact ? "px-4 py-4" : "px-5 py-5")}>
         <ul
@@ -88,6 +128,7 @@ export function StampCard({
                   className="stamp-slot"
                   data-earned={isEarned || undefined}
                   data-next={isNext || undefined}
+                  style={isNext && brand ? { borderColor: brand.ink, color: brand.ink } : undefined}
                   initial={
                     celebrate && i === earned - 1 ? { scale: 0.4, rotate: -14, opacity: 0 } : false
                   }

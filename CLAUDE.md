@@ -118,6 +118,12 @@ Google button.
   automatically and the scan code is shown. `/nfc/:slug` renders the same page
   with the terminal recorded as `nfc`. A shop's page links here too
   ("Get this card"), so there is one join flow everywhere.
+- `/card/:merchantId` — the establishment card: one shop's card in that shop's
+  colours, with the scan code. Until Wallet passes land this *is* the card, and
+  its design is what those passes will carry. The code is black on white at
+  232px whatever the shop's colour, the screen is kept awake while it is open
+  (`src/lib/use-wake-lock.ts`), and a stamp arriving via `onSnapshot` animates in
+  with "Stamp added". "My cards" on `/` and `/profile` link here.
 - `/m/scan` — the staff till scanner.
 - `/m/poster/:merchantId` — the printable counter poster, with a field for the
   terminal it will stand at.
@@ -226,6 +232,10 @@ the client must call `getIdToken(true)` — the scanner's "Refresh access" butto
 does exactly that.
 
 ## Shop branding
+
+`StampCard` takes an optional `brand` (from `brandFrom()`) and `logo`: the
+shop's colour paints the header band and the next-stamp ring. Earned stamps stay
+amber on every card, because amber means earned value across the whole product.
 
 Merchants store one `brandColor`. Foreground, tint and ink are derived from its
 luminance in `src/lib/brand.ts`, so a shop picking pale yellow cannot produce an

@@ -5,6 +5,7 @@ import { useMerchants, useMyCards, useOffers } from "@/lib/data/hooks";
 import { isLive, type Merchant } from "@/lib/data/types";
 import { Button, buttonClass, EmptyState, PageHeader, SectionHeading } from "@/components/app/kit";
 import { StampCard } from "@/components/app/stamp-card";
+import { brandFrom } from "@/lib/brand";
 import { BusinessCard, OfferCard } from "@/components/app/business-card";
 
 export default function Home() {
@@ -83,12 +84,14 @@ export default function Home() {
             {cards.map((card) => {
               const merchant = byId(card.merchantId);
               return (
-                <Link key={card.id} href={`/company/${card.merchantId}`} className="block">
+                <Link key={card.id} href={`/card/${card.merchantId}`} className="block">
                   <StampCard
                     points={card.stamps}
                     rewardsClaimed={card.rewardsClaimed}
                     goal={merchant?.stampGoal ?? 10}
                     companyName={merchant?.name ?? "Unknown business"}
+                    brand={merchant ? brandFrom(merchant.brandColor) : undefined}
+                    logo={merchant?.logo}
                     compact
                   />
                 </Link>
