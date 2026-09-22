@@ -1,8 +1,11 @@
-import { Switch, Route, Router as WouterRouter } from "wouter";
+import { Switch, Route, Router as WouterRouter, useLocation } from "wouter";
+import { MotionConfig } from "framer-motion";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/lib/auth-context";
 import { Navbar } from "@/components/layout/navbar";
+import { TabBar } from "@/components/layout/tab-bar";
+import { Footer } from "@/components/layout/footer";
 
 import Home from "@/pages/home";
 import Explore from "@/pages/explore";
@@ -10,6 +13,7 @@ import CompanyPage from "@/pages/company";
 import NfcLanding from "@/pages/nfc";
 import Profile from "@/pages/profile";
 import Admin from "@/pages/admin";
+import StaffScan from "@/pages/staff-scan";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -21,23 +25,57 @@ function Router() {
       <Route path="/nfc/:slug" component={NfcLanding} />
       <Route path="/profile" component={Profile} />
       <Route path="/admin" component={Admin} />
+      <Route path="/m/scan" component={StaffScan} />
       <Route component={NotFound} />
     </Switch>
+  );
+}
+
+/**
+ * Staff surfaces run without the customer chrome. A till scanner with a
+ * "My cards" tab in thumb reach is an invitation to leave the queue screen
+ * mid-transaction, and the shop's branding should not compete with ours.
+ */
+function Shell() {
+  const [location] = useLocation();
+  const isStaff = location.startsWith("/m/");
+
+  if (isStaff) {
+    return (
+      <main id="main" tabIndex={-1} className="min-h-[100dvh]">
+        <Router />
+      </main>
+    );
+  }
+
+  return (
+    <>
+      <a href="#main" className="skip-link">
+        Skip to main content
+      </a>
+      <Navbar />
+      {/* Bottom padding clears the phone tab bar. */}
+      <main id="main" tabIndex={-1} className="pb-16 sm:pb-0">
+        <Router />
+      </main>
+      <Footer />
+      <TabBar />
+    </>
   );
 }
 
 function App() {
   return (
     <AuthProvider>
-      <TooltipProvider>
-        <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-          <Navbar />
-          <main className="pt-[44px]">
-            <Router />
-          </main>
-        </WouterRouter>
-        <Toaster />
-      </TooltipProvider>
+      {/* Honours prefers-reduced-motion for every framer-motion animation. */}
+      <MotionConfig reducedMotion="user">
+        <TooltipProvider>
+          <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+            <Shell />
+          </WouterRouter>
+          <Toaster />
+        </TooltipProvider>
+      </MotionConfig>
     </AuthProvider>
   );
 }

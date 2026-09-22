@@ -1,0 +1,133 @@
+rules_version = '2';
+
+// =============================================================================
+// LocalNFC — Firestore security rules
+//
+// The single rule that matters: a stamp is NEVER a client-side write. If
+// customers/{uid}/cards/** were writable from the SDK, any customer could grant
+// themselves stamps from the browser console — the same hole the merchant-scan
+// model exists to close, reopened one layer down.
+//
+// Anything that moves value (stamps, redemptions) is written by the Admin SDK
+// only, from a Cloud Function behind a staff claim. See P1 of the build plan.
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // Network operator. Still a document — it is the bootstrap path that grants
+    // the first merchant owner, so it cannot itself depend on a claim.
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // Merchant scope, carried on the auth token as { merchantId, role }.
+    function isStaffOf(merchantId) {
+      return signedIn() && request.auth.token.merchantId == merchantId;
+    }
+
+    function isOwnerOf(merchantId) {
+      return isStaffOf(merchantId) && request.auth.token.role == 'owner';
+    }
+
+    // Fields a customer may set when first creating their own profile.
+    function customerCreatableFields() {
+      return ['displayName', 'email', 'avatar', 'identityToken', 'isAnonymous',
+              'followedMerchants', 'joinedVia', 'createdAt', 'updatedAt'];
+    }
+
+    // Fields a customer may change afterwards. Deliberately excludes
+    // identityToken — the QR payload is fixed once issued — and any role field.
+    function customerUpdatableFields() {
+      return ['displayName', 'email', 'avatar', 'isAnonymous',
+              'followedMerchants', 'updatedAt'];
+    }
+
+    // ---------------------------------------------------------------- admins
+    match /admins/{uid} {
+      // A user may check whether they themselves are an operator, nothing more.
+      allow get: if isSelf(uid);
+      allow list: if false;
+      allow write: if false;   // granted out of band: pnpm grant-admin <uid>
+    }
+
+    // ------------------------------------------------------------- merchants
+    // The directory is public — that is the point of the product.
+    match /merchants/{merchantId} {
+      allow read: if true;
+      allow write: if isAdmin() || isOwnerOf(merchantId);
+
+      // Staff rosters are written by setStaffRole (Admin SDK), never from here,
+      // because the write also sets a custom claim the client cannot touch.
+      match /staff/{uid} {
+        allow read: if isSelf(uid) || isStaffOf(merchantId) || isAdmin();
+        allow write: if false;
+      }
+    }
+
+    // ---------------------------------------------------------------- offers
+    match /offers/{offerId} {
+      allow read: if true;
+      allow create: if isAdmin() || isOwnerOf(request.resource.data.merchantId);
+      allow update, delete: if isAdmin() || isOwnerOf(resource.data.merchantId);
+    }
+
+    // ------------------------------------------------------------- customers
+    match /customers/{uid} {
+      allow get: if isSelf(uid);
+      allow list: if false;             // no enumerating the customer base
+
+      allow create: if isSelf(uid)
+        && request.resource.data.keys().hasOnly(customerCreatableFields())
+        && request.resource.data.identityToken is string
+        && request.resource.data.identityToken.size() >= 32;
+
+      allow update: if isSelf(uid)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(customerUpdatableFields());
+
+      allow delete: if false;           // erasure runs server-side, with the ledger
+
+      // ------------------------------------------------------------- cards
+      match /cards/{merchantId} {
+        allow read: if isSelf(uid);
+        allow write: if false;          // ← the rule that matters
+      }
+    }
+
+    // ------------------------------------------------------------ the ledger
+    // Append-only, server-written, never exposed to a client. Merchants read
+    // their own activity through an aggregated view in P5, not through this.
+    match /stampEvents/{eventId} {
+      allow read, write: if false;
+    }
+
+    match /redemptions/{redemptionId} {
+      allow read, write: if false;
+    }
+
+    // --------------------------------------------------------- identityIndex
+    // identityToken → uid. This is what makes a static Wallet barcode safe:
+    // the token is meaningless to anyone who cannot resolve it, and only the
+    // Admin SDK can. A client may claim one unused random token for itself and
+    // can never read the map back.
+    match /identityIndex/{token} {
+      allow read: if false;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
+        && isSelf(request.resource.data.uid);
+      allow update, delete: if false;
+    }
+
+    // Everything not matched above is denied by default under rules_version 2.
+  }
+}

@@ -1,0 +1,98 @@
+# Firebase setup — for when you're back
+
+Everything below is the *only* part of P0 that needed console access. The app
+already runs end to end against the emulator without any of it.
+
+## 1. Create the project
+
+1. https://console.firebase.google.com → **Add project** → name it (e.g. `localnfc`).
+   Google Analytics is not needed.
+2. **Build → Authentication → Get started**, then enable two providers:
+   - **Anonymous**
+   - **Email/Password** → and inside it switch on **Email link (passwordless sign-in)**
+3. **Build → Firestore Database → Create database** → production mode, pick a
+   region near your merchants (`europe-west1` for Spain).
+4. **Project settings → Your apps → Web (`</>`)** → register an app → copy the
+   `firebaseConfig` object.
+
+## 2. Point the app at it
+
+```bash
+cp artifacts/local-nfc/.env.example artifacts/local-nfc/.env.local
+```
+
+Fill in the six values from `firebaseConfig`. The presence of
+`VITE_FIREBASE_API_KEY` is what switches the app off the emulator — nothing else
+needs changing.
+
+Then set the real project id for the CLI:
+
+```bash
+# .firebaserc — replace "demo-localnfc"
+firebase use --add
+```
+
+## 3. Push the security rules
+
+The rules are the product's safety model, not boilerplate — push them before
+anyone touches the app.
+
+```bash
+pnpm run rules:deploy
+```
+
+## 4. Seed and grant yourself operator access
+
+```bash
+# Service-account key: Project settings → Service accounts → Generate new private key
+export GOOGLE_APPLICATION_CREDENTIALS=/absolute/path/to/serviceAccountKey.json
+export FIREBASE_PROJECT_ID=<your-project-id>
+unset FIRESTORE_EMULATOR_HOST
+
+pnpm run seed
+pnpm run inspect                       # confirm it landed
+```
+
+Then open the app, go to `/admin`, and run the `grant-admin` command it prints.
+
+`serviceAccountKey.json` is already in `.gitignore`. Keep it out of the repo.
+
+## 5. Before P1
+
+Cloud Functions requires the **Blaze** plan — a card on file, though the free
+quota is generous and this app will sit well inside it. Upgrade under
+**Project settings → Usage and billing**. Nothing before P1 needs it.
+
+---
+
+## Working locally (no console access needed)
+
+```bash
+pnpm run emulators      # terminal 1 — auth :9099, firestore :8080, UI :4000
+pnpm run seed           # terminal 2
+pnpm --filter @workspace/local-nfc run dev
+```
+
+The emulator uses project `demo-localnfc`, which Firebase treats as fully
+offline — no credentials, no billing, no network calls out.
+
+### Dev-only grants
+
+Stamps are server-issued by design, so there is no way to create one from the
+UI. Until P1's Cloud Function exists, use the Admin SDK scripts:
+
+```bash
+pnpm run inspect                                    # find your uid
+pnpm --filter @workspace/scripts run stamp <uid> cafe-nero 7
+pnpm --filter @workspace/scripts run grant-admin <uid>
+```
+
+`stamp` runs the real write path — appends to the `stampEvents` ledger and
+updates the card projection in one transaction — so the model gets exercised
+properly rather than faked with a counter.
+
+### Signing in locally
+
+The emulator never sends mail. Enter a name and email in the dialog and it shows
+the generated sign-in link directly — click it and the anonymous account is
+upgraded in place, keeping its uid and its stamps.

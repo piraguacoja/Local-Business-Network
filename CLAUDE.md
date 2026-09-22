@@ -2,91 +2,181 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## What this is
+
+LocalNFC — a shared loyalty network for a high street. A customer carries **one**
+identity card; each member shop keeps its own stamp card against it. Staff scan
+the customer at the till, which is what ties a stamp to an actual purchase.
+
+`DESIGN.md` holds the visual system. The build plan — phases, data model,
+security model, Wallet architecture — is at
+https://claude.ai/code/artifact/487b9c13-c738-4853-8034-8ef67d1fe42a
+
 ## Commands
 
 ```bash
-# Install dependencies (pnpm only — npm/yarn are blocked)
+# Install (pnpm only — npm/yarn are blocked by a preinstall guard)
 pnpm install
 
-# Run the main frontend app (local-nfc)
-pnpm --filter @workspace/local-nfc run dev
+# 1. Emulators first — nothing works without them in local mode
+pnpm run emulators                    # auth :9099, firestore :8080, UI :4000
 
-# Run the API server (port 5000)
-pnpm --filter @workspace/api-server run dev
+# 2. Demo merchants and offers
+pnpm run seed
 
-# Run the mockup sandbox
-pnpm --filter @workspace/mockup-sandbox run dev
+# 3. The app
+pnpm --filter @workspace/local-nfc run dev     # :3000
 
-# Full typecheck across all packages
+# Inspect the database (Admin SDK — bypasses rules, unlike curl).
+# Prints each customer's full scan code, which you need constantly in dev.
+pnpm run inspect
+
+# Integration test for the scan function: stamp, replay, cooldown, full card,
+# unknown code, and a caller with no staff claim.
+pnpm --filter @workspace/scripts run test-scan
+
+# Dev-only grants
+pnpm --filter @workspace/scripts run grant-admin <uid>
+pnpm --filter @workspace/scripts run grant-staff <email> <merchantId> [owner|staff]
+pnpm --filter @workspace/scripts run stamp <uid> <merchantId> [count]
+
+# Typecheck everything
 pnpm run typecheck
 
-# Build everything (typecheck + build all packages)
-pnpm run build
-
-# Regenerate React Query hooks and Zod schemas from OpenAPI spec
-pnpm --filter @workspace/api-spec run codegen
-
-# Push DB schema changes to Postgres (requires DATABASE_URL env var)
-pnpm --filter @workspace/db run push
+# Push rules and indexes to a real project
+pnpm run rules:deploy
 ```
+
+Note: pnpm 11 runs a silent `pnpm install` before every `pnpm run`. That inner
+install carries no pnpm user agent, which is why the `preinstall` guard blocks
+`npm`/`yarn`/`bun` by name rather than allowing only `pnpm/*`. It also fails
+hard on any dependency whose build script is neither approved nor refused —
+when a new one appears, set it to `true` or `false` under `allowBuilds` in
+`pnpm-workspace.yaml`.
 
 ## Architecture
 
-This is a pnpm monorepo with two top-level directories:
+pnpm monorepo. The backend is **Firebase** — Firestore for data, Firebase Auth
+for identity, Cloud Functions (from P1) for anything that moves value.
 
-- **`artifacts/`** — runnable applications
-- **`lib/`** — shared libraries consumed by artifacts
+| Path | Purpose |
+|---|---|
+| `artifacts/local-nfc` | The React frontend. The only running app today. |
+| `functions` | `@workspace/functions` — Cloud Functions. The only thing that can write a stamp. |
+| `scripts` | `@workspace/scripts` — Admin SDK operator tools (seed, inspect, grants, stamp, test-scan). |
+| `firestore.rules` | The security model. Read this before touching the data layer. |
+| `firebase.json`, `.firebaserc` | Emulator config, `demo-localnfc` project. |
 
-### Packages
+### Retired, pending deletion
 
-| Package | Name | Purpose |
-|---|---|---|
-| `artifacts/local-nfc` | `@workspace/local-nfc` | Main React frontend — NFC local business network app |
-| `artifacts/api-server` | `@workspace/api-server` | Express 5 REST API backend, port 5000, built with esbuild |
-| `artifacts/mockup-sandbox` | `@workspace/mockup-sandbox` | Isolated Vite sandbox for UI mockup development |
-| `lib/db` | `@workspace/db` | Drizzle ORM schema + DB client (PostgreSQL) |
-| `lib/api-spec` | `@workspace/api-spec` | OpenAPI spec (`openapi.yaml`) + Orval codegen config |
-| `lib/api-client-react` | `@workspace/api-client-react` | Generated React Query hooks (output of Orval) |
-| `lib/api-zod` | `@workspace/api-zod` | Generated Zod validators (output of Orval) |
+`artifacts/api-server`, `lib/api-spec`, `lib/api-client-react`, `lib/api-zod`
+and `lib/db` are the previous Express + OpenAPI + Drizzle stack. Nothing imports
+them any more. They are still on disk only so the change can be reviewed; delete
+them and their `tsconfig.json` project references when you are happy.
 
 ### Frontend (`artifacts/local-nfc`)
 
-React 19, Vite, Tailwind CSS v4, Wouter (routing), shadcn/ui (Radix-based components).
+React 19, Vite, Tailwind CSS v4, Wouter, shadcn/ui, framer-motion.
 
-**Data layer**: All app data lives in `localStorage` via `src/lib/store.ts`. There is no API integration in the frontend yet — `firebase.ts` and `firestore.ts` are stubs. The store exports typed CRUD functions for `Company`, `Offer`, `User`, and `BonusCard`.
+- `src/lib/firebase.ts` — app init. **Auth is registered before Firestore is
+  initialised, and that order matters**: Firestore binds its credentials
+  provider at init time, so initialising it first makes every request
+  unauthenticated. The symptom is subtle — public reads keep working while every
+  rule that checks `request.auth` silently denies.
+- `src/lib/data/types.ts` — domain types plus the Firestore↔ISO converters.
+  Timestamps become ISO strings at this boundary; the UI never sees a `Timestamp`.
+- `src/lib/data/hooks.ts` — realtime reads. Every hook is an `onSnapshot`
+  subscription, so a stamp lands on the customer's screen with no refetch.
+- `src/lib/data/mutations.ts` — the writes a client is allowed to make.
+- `src/lib/auth-context.tsx` — anonymous-first auth.
 
-**Auth**: `src/lib/auth-context.tsx` provides `AuthProvider`/`useAuth`. Auth is local-only: name + email are stored in localStorage, no passwords or tokens.
+**Emulator vs real project**: `src/lib/firebase.ts` switches on the presence of
+`VITE_FIREBASE_API_KEY`. Absent → emulator against `demo-localnfc`. Present →
+the real project from `.env.local` (see `artifacts/local-nfc/.env.example`).
 
-**Routing** (Wouter):
-- `/` — Home
-- `/explore` — Browse companies
-- `/company/:id` — Company detail
-- `/nfc/:slug` — NFC tap landing page
-- `/profile` — User profile
-- `/admin` — Admin panel
+**Routes** (Wouter): `/`, `/explore`, `/company/:id`, `/nfc/:slug`, `/profile`, `/admin`,
+and `/m/scan` — the staff till scanner.
 
-### API Server (`artifacts/api-server`)
+**Staff routes (`/m/*`) render without the customer chrome.** `App.tsx` switches
+shells on the path: no navbar, no footer, no bottom tab bar. A till screen with
+"My cards" in thumb reach invites someone to leave it mid-transaction.
 
-Express 5 app with pino logging. All routes are mounted under `/api`. Built to `dist/index.mjs` via esbuild (ESM output). Currently only has a health check at `GET /api/healthz`.
+### Cloud Functions (`functions/`)
 
-Routes are defined in `src/routes/` and registered in `src/routes/index.ts`.
+`src/admin.ts` is the bootstrap module and **every other module must import it
+first**. It calls `initializeApp()` and `setGlobalOptions({ region })`. Both have
+to happen before anything else runs, and ES module hoisting means putting either
+in `index.ts` is too late — Firestore gets touched before the app exists, and
+`onCall` registers in the default region instead of `europe-west1`. Both of those
+failed exactly this way during P1.
 
-### API Codegen Flow
+- `scanCustomer` — staff claim required. The merchant comes from the **caller's
+  claim**, never the payload, so staff cannot stamp another shop's card.
+  Idempotent on a client-supplied `scanId`, which becomes the `stampEvents`
+  document id. The replay check runs *before* the cooldown check, so retrying a
+  successful scan returns the original success rather than a confusing refusal.
+- `setStaffRole` — owner claim required. Sets the custom claim and the roster row.
 
-`lib/api-spec/openapi.yaml` is the source of truth for API contracts. Orval reads it and generates:
-- React Query hooks → `lib/api-client-react/src/generated/`
-- Zod schemas → `lib/api-zod/src/generated/`
+## Rules you must not break
 
-Run `pnpm --filter @workspace/api-spec run codegen` after editing `openapi.yaml`. The title in `openapi.yaml` must remain `"Api"` — the import paths depend on it.
+- **A stamp is never a client-side write.** `customers/{uid}/cards/**` is
+  `allow write: if false`. Stamps come from the Admin SDK only — the dev `stamp`
+  script today, a Cloud Function behind a staff claim from P1. Making cards
+  client-writable reopens the exact hole the merchant-scan model exists to close.
+- **The identity QR identifies, it does not authorize.** The payload is a random
+  128-bit token, never the uid. `identityIndex/{token} → uid` is server-read
+  only. Adding stamps may be code-only; spending a reward takes a second
+  confirmation.
+- **Verify data with `pnpm run inspect`, not `curl`.** The emulator's REST API
+  enforces rules, so curling `customers` or `identityIndex` returns an empty
+  body — which reads exactly like an empty collection and is not one.
 
-### DB Schema (`lib/db`)
+## Auth model
 
-Schema files go in `lib/db/src/schema/`. Each model should export a Drizzle table, an insert schema (via `drizzle-zod`), and inferred types. The schema index at `src/schema/index.ts` is currently empty (template only). Requires `DATABASE_URL` env var pointing to a Postgres instance.
+Everyone is signed in from the first paint, **anonymously** — that is what lets
+a card exist before a name does. Claiming an account sends an email sign-in link
+and upgrades the *same* uid via `linkWithCredential`, so anonymous stamps carry
+over with no merge step. In the emulator no mail is sent; the login dialog
+surfaces the generated link directly.
 
-## Key Conventions
+`useAuth()` gives `uid` (always present), `profile` (the customer doc, claimed or
+not) and `currentUser` (the profile once it has a name — this is what page-level
+signed-in / signed-out branches test).
 
-- **Routing**: Use Wouter, not React Router. The router is mounted with `base={import.meta.env.BASE_URL}`.
-- **Zod**: Use `zod/v4` import path, not `zod`.
-- **UI components**: All shadcn/ui components live in `artifacts/local-nfc/src/components/ui/`. Add new ones there.
-- **Shared catalog versions**: Common dependency versions are pinned in `pnpm-workspace.yaml` under `catalog:`. Use `catalog:` protocol instead of version strings for these.
-- **Supply-chain security**: `minimumReleaseAge: 1440` is set — pnpm will refuse packages published less than 1 day ago. Do not disable this.
+## Access model
+
+Two separate things:
+
+- **Network operator** — an `admins/{uid}` document. Manages the whole
+  directory at `/admin`. Granted with `grant-admin`. It stays a document rather
+  than a claim because it is the bootstrap path that creates the first merchant
+  owner.
+- **Merchant staff** — a `{ merchantId, role }` custom claim on the auth token.
+  Gates `/m/scan` and every callable. An owner adds their own staff by email
+  through `setStaffRole`; the *first* owner of a shop is created with
+  `grant-staff`, since by definition no owner exists yet to do it.
+
+**Custom claims only appear on a freshly minted token.** After any role change
+the client must call `getIdToken(true)` — the scanner's "Refresh access" button
+does exactly that.
+
+## Shop branding
+
+Merchants store one `brandColor`. Foreground, tint and ink are derived from its
+luminance in `src/lib/brand.ts`, so a shop picking pale yellow cannot produce an
+unreadable card. Never read `brandColor` directly in a component — call
+`brandFrom()` and use what it returns.
+
+## Key conventions
+
+- **Routing**: Wouter, not React Router. Mounted with `base={import.meta.env.BASE_URL}`.
+- **Zod**: import from `zod/v4`, not `zod`.
+- **UI components**: shadcn primitives in `src/components/ui/`. Application-level
+  design-system pieces — `Button`, `Panel`, `StampCard`, `IdentityCode` — live in
+  `src/components/app/`. Compose new surfaces from `components/app/kit.tsx`.
+- **No hex literals in application code.** Everything reads the token layer in
+  `src/index.css`. Amber (`--accent-fill`) means earned value and nothing else.
+- **Shared versions**: pinned in `pnpm-workspace.yaml` under `catalog:`. Use the
+  `catalog:` protocol rather than a version string.
+- **Supply-chain**: `minimumReleaseAge: 1440` is set — pnpm refuses packages
+  published less than a day ago. Do not disable it.

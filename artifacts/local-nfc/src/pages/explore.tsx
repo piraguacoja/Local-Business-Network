@@ -1,143 +1,155 @@
-import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import {
-  useGetCompanies,
-  useGetUsersMe,
-  usePostUsersMeFollowsCompanyId,
-  useDeleteUsersMeFollowsCompanyId,
-  getGetUsersMeQueryKey,
-} from "@workspace/api-client-react";
-
+import { useMemo, useState } from "react";
+import { Search, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
-import { Link } from "wouter";
-import { Search } from "lucide-react";
-import { motion } from "framer-motion";
+import { useMerchants, useMyCards, useOffers } from "@/lib/data/hooks";
+import { followMerchant, unfollowMerchant } from "@/lib/data/mutations";
+import { isLive } from "@/lib/data/types";
+import { EmptyState, PageHeader, inputClass } from "@/components/app/kit";
+import { BusinessCard } from "@/components/app/business-card";
+import { cn } from "@/lib/utils";
+
+const ALL = "All";
 
 export default function Explore() {
   const [search, setSearch] = useState("");
-  const { currentUser, openLogin } = useAuth();
-  const queryClient = useQueryClient();
+  const [category, setCategory] = useState(ALL);
+  const [pending, setPending] = useState(false);
+  const { uid, currentUser, openLogin } = useAuth();
 
-  const { data: companies = [] } = useGetCompanies();
-  const { data: userData } = useGetUsersMe({ query: { enabled: !!currentUser, queryKey: getGetUsersMeQueryKey() } });
+  const { data: merchants } = useMerchants();
+  const { data: offers } = useOffers();
+  const { data: cards } = useMyCards(uid);
 
-  const followedIds = userData?.followedCompanies ?? [];
+  const followedIds = currentUser?.followedMerchants ?? [];
 
-  const followMutation = usePostUsersMeFollowsCompanyId({
-    mutation: {
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetUsersMeQueryKey() }),
-    },
-  });
-  const unfollowMutation = useDeleteUsersMeFollowsCompanyId({
-    mutation: {
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetUsersMeQueryKey() }),
-    },
-  });
-
-  const filtered = companies.filter(
-    (c) =>
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.category.toLowerCase().includes(search.toLowerCase()),
+  const categories = useMemo(
+    () => [ALL, ...Array.from(new Set(merchants.map((m) => m.category))).sort()],
+    [merchants],
   );
 
-  const grouped = filtered.reduce<Record<string, typeof companies>>((acc, comp) => {
-    acc[comp.category] = acc[comp.category] || [];
-    acc[comp.category].push(comp);
-    return acc;
-  }, {});
+  const query = search.trim().toLowerCase();
+  const filtered = merchants.filter((m) => {
+    const matchesCategory = category === ALL || m.category === category;
+    const matchesQuery =
+      !query ||
+      m.name.toLowerCase().includes(query) ||
+      m.category.toLowerCase().includes(query);
+    return matchesCategory && matchesQuery;
+  });
 
-  const handleFollow = (companyId: string, isFollowing: boolean) => {
-    if (!currentUser) { openLogin(); return; }
-    if (isFollowing) {
-      unfollowMutation.mutate({ companyId });
-    } else {
-      followMutation.mutate({ companyId });
+  const liveOffers = offers.filter((o) => isLive(o));
+
+  const handleFollow = async (merchantId: string, isFollowing: boolean) => {
+    // Following is tied to the account, so it needs a claimed one.
+    if (!currentUser || !uid) {
+      openLogin();
+      return;
+    }
+    setPending(true);
+    try {
+      if (isFollowing) await unfollowMerchant(uid, merchantId);
+      else await followMerchant(uid, merchantId);
+    } finally {
+      setPending(false);
     }
   };
 
   return (
-    <div className="min-h-[100dvh] font-sans text-[#1d1d1f]">
-      {/* Search header — white tile */}
-      <section className="pt-[60px] pb-[48px] px-6 bg-white text-center">
-        <h1 className="text-[40px] font-semibold tracking-[-0.374px] mb-8 text-[#1d1d1f]">Explore</h1>
-        <div className="max-w-[480px] mx-auto relative">
-          <Search className="absolute left-5 top-1/2 -translate-y-1/2 text-[#7a7a7a]" size={16} />
+    <div className="mx-auto max-w-[1120px] px-4 py-8 sm:px-6 sm:py-10">
+      <PageHeader
+        eyebrow="Directory"
+        title="Explore the network"
+        description="Every shop on LocalNFC. Follow one to keep its offers on your home screen."
+      />
+
+      <div className="mb-6 flex flex-col gap-4">
+        <div className="relative max-w-[420px]">
+          <label htmlFor="explore-search" className="sr-only">
+            Search businesses by name or category
+          </label>
+          <Search
+            size={16}
+            aria-hidden="true"
+            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+          />
           <input
+            id="explore-search"
             type="search"
-            placeholder="Search businesses or categories"
+            placeholder="Search by name or category"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full h-[44px] rounded-full border border-[#e0e0e0] bg-white pl-11 pr-5 text-[17px] text-[#1d1d1f] tracking-[-0.374px] outline-none focus:border-[#0066cc] transition-colors"
+            className={cn(inputClass, "pl-10", search && "pr-11")}
             data-testid="input-search"
           />
-        </div>
-      </section>
-
-      {/* Companies grid — parchment tile */}
-      <section className="py-[60px] px-6 bg-[#f5f5f7]">
-        <div className="max-w-[1200px] mx-auto w-full">
-          {Object.keys(grouped).length === 0 ? (
-            <p className="text-center text-[#7a7a7a] text-[17px] tracking-[-0.374px]">
-              No businesses found.
-            </p>
-          ) : (
-            Object.entries(grouped).map(([category, comps]) => (
-              <div key={category} className="mb-[56px]">
-                <h2 className="text-[21px] font-semibold tracking-[0.231px] text-[#1d1d1f] mb-6 pb-2 border-b border-[#e0e0e0]">
-                  {category}
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {comps.map((company, i) => {
-                    const isFollowing = followedIds.includes(company.id);
-                    return (
-                      <motion.div
-                        key={company.id}
-                        initial={{ opacity: 0, y: 12 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: i * 0.06 }}
-                        className="bg-white rounded-[18px] border border-[#e0e0e0] p-6 flex flex-col items-center text-center"
-                        data-testid={`card-company-${company.id}`}
-                      >
-                        <Link href={`/company/${company.id}`} className="flex flex-col items-center w-full">
-                          {company.logo ? (
-                            <img
-                              src={company.logo}
-                              alt={company.name}
-                              className="w-[100px] h-[100px] rounded-[18px] object-cover mb-4"
-                              style={{ boxShadow: "rgba(0, 0, 0, 0.22) 3px 5px 30px" }}
-                            />
-                          ) : (
-                            <div className="w-[100px] h-[100px] rounded-[18px] bg-[#f5f5f7] mb-4 flex items-center justify-center text-[28px] font-semibold text-[#7a7a7a]">
-                              {company.name[0]}
-                            </div>
-                          )}
-                          <h3 className="text-[20px] font-semibold tracking-[-0.374px] mb-1 text-[#1d1d1f]">
-                            {company.name}
-                          </h3>
-                          <span className="text-[14px] text-[#7a7a7a] tracking-[-0.224px] mb-6">
-                            {company.category}
-                          </span>
-                        </Link>
-                        <button
-                          onClick={() => handleFollow(company.id, isFollowing)}
-                          className={`w-full rounded-full py-[11px] text-[17px] tracking-[-0.374px] active:scale-95 transition-transform ${
-                            isFollowing
-                              ? "border border-[#0066cc] text-[#0066cc] bg-transparent"
-                              : "bg-[#0066cc] text-white"
-                          }`}
-                          data-testid={`btn-follow-${company.id}`}
-                        >
-                          {isFollowing ? "Following" : "Follow"}
-                        </button>
-                      </motion.div>
-                    );
-                  })}
-                </div>
-              </div>
-            ))
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              aria-label="Clear search"
+              className="absolute right-1 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-[8px] text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
           )}
         </div>
-      </section>
+
+        {categories.length > 2 && (
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by category">
+            {categories.map((cat) => {
+              const active = cat === category;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategory(cat)}
+                  aria-pressed={active}
+                  className={cn(
+                    "h-9 rounded-full border px-3.5 text-[13px] font-semibold transition-colors",
+                    active
+                      ? "border-transparent bg-primary text-primary-foreground"
+                      : "border-rule-strong bg-surface text-ink-2 hover:bg-surface-2 hover:text-foreground",
+                  )}
+                  data-testid={`filter-${cat.toLowerCase().replace(/\s/g, "-")}`}
+                >
+                  {cat}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <p className="mb-4 text-[13px] text-muted-foreground" aria-live="polite">
+        <span className="tnum">{filtered.length}</span> business
+        {filtered.length === 1 ? "" : "es"}
+        {category !== ALL && ` in ${category}`}
+        {query && ` matching “${search.trim()}”`}
+      </p>
+
+      {filtered.length === 0 ? (
+        <EmptyState
+          icon={<Search size={18} aria-hidden="true" />}
+          title="Nothing matched"
+          body="Try a different name, or clear the filters to see the whole directory."
+        />
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {filtered.map((merchant) => {
+            const isFollowing = followedIds.includes(merchant.id);
+            return (
+              <BusinessCard
+                key={merchant.id}
+                merchant={merchant}
+                offerCount={liveOffers.filter((o) => o.merchantId === merchant.id).length}
+                points={cards.find((c) => c.merchantId === merchant.id)?.stamps}
+                isFollowing={isFollowing}
+                onToggleFollow={() => handleFollow(merchant.id, isFollowing)}
+                pending={pending}
+              />
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,108 +1,255 @@
-import { useAuth } from "@/lib/auth-context";
-import { type Company, useGetCompanies, useGetOffers, useGetUsersMe, getGetUsersMeQueryKey } from "@workspace/api-client-react";
 import { Link } from "wouter";
-import { motion } from "framer-motion";
+import { Nfc, Search, Ticket } from "lucide-react";
+import { useAuth } from "@/lib/auth-context";
+import { useMerchants, useMyCards, useOffers } from "@/lib/data/hooks";
+import { isLive, type Merchant } from "@/lib/data/types";
+import { Button, buttonClass, EmptyState, PageHeader, SectionHeading } from "@/components/app/kit";
+import { StampCard } from "@/components/app/stamp-card";
+import { BusinessCard, OfferCard } from "@/components/app/business-card";
 
 export default function Home() {
-  const { currentUser } = useAuth();
-  const { data: allCompanies = [] } = useGetCompanies();
-  const { data: currentUserData } = useGetUsersMe({ query: { enabled: !!currentUser, queryKey: getGetUsersMeQueryKey() } });
-  const { data: allOffers = [] } = useGetOffers();
+  const { uid, currentUser, openLogin } = useAuth();
+  const { data: merchants } = useMerchants();
+  const { data: allOffers } = useOffers();
+  const { data: cards } = useMyCards(uid);
 
-  const followedIds = currentUserData?.followedCompanies ?? [];
-  const companies = currentUser
-    ? allCompanies.filter((c) => followedIds.includes(c.id))
-    : [];
+  const byId = (id: string): Merchant | undefined => merchants.find((m) => m.id === id);
+  const followedIds = currentUser?.followedMerchants ?? [];
+  const followed = merchants.filter((m) => followedIds.includes(m.id));
+
+  const liveOffers = allOffers.filter((o) => isLive(o));
+  const myOffers = liveOffers.filter((o) => followedIds.includes(o.merchantId));
+  const totalStamps = cards.reduce((sum, c) => sum + c.stamps, 0);
+  const readyCount = cards.filter((c) => c.stamps >= (byId(c.merchantId)?.stampGoal ?? 10)).length;
+
+  if (!currentUser) {
+    return (
+      <SignedOutHome
+        merchantCount={merchants.length}
+        offerCount={liveOffers.length}
+        onSignIn={openLogin}
+      />
+    );
+  }
 
   return (
-    <div className="min-h-[100dvh] bg-white flex flex-col font-sans text-[#1d1d1f]">
-      {/* Hero tile — dark */}
-      <section className="py-[80px] px-6 bg-[#272729] text-white flex flex-col items-center justify-center text-center">
-        <motion.h1
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-          className="text-[40px] font-semibold tracking-[-0.374px] leading-[1.1] max-w-[640px] mb-4"
+    <div className="mx-auto max-w-[1120px] px-4 py-8 sm:px-6 sm:py-10">
+      <PageHeader
+        eyebrow={greeting()}
+        title={currentUser.displayName!.split(" ")[0]}
+        description={
+          totalStamps > 0
+            ? `${totalStamps} stamp${totalStamps === 1 ? "" : "s"} collected across ${cards.length} card${cards.length === 1 ? "" : "s"}.`
+            : "Ask a member shop to scan your card and your first stamp lands here."
+        }
+        actions={
+          <Link href="/explore" className={buttonClass("secondary", "sm")}>
+            <Search size={15} aria-hidden="true" />
+            Find businesses
+          </Link>
+        }
+      />
+
+      {readyCount > 0 && (
+        <div
+          className="mb-8 flex items-center gap-3 rounded-[var(--radius)] border border-accent-fill bg-accent-soft px-4 py-3"
+          data-testid="banner-reward-ready"
         >
-          Discover local businesses near you
-        </motion.h1>
-        <motion.p
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.15 }}
-          className="text-[17px] text-white/60 tracking-[-0.374px] leading-[1.47] max-w-[480px]"
-        >
-          Tap NFC cards to unlock rewards, collect points, and stay connected to the businesses you love.
-        </motion.p>
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent-fill text-foreground">
+            <Ticket size={16} aria-hidden="true" />
+          </span>
+          <p className="text-[14px] font-semibold">
+            {readyCount} reward{readyCount === 1 ? "" : "s"} ready to claim.
+            <span className="font-normal text-ink-2"> Show your card at the counter.</span>
+          </p>
+        </div>
+      )}
+
+      <section className="mb-10">
+        <SectionHeading title="Your cards" count={cards.length || undefined} />
+        {cards.length === 0 ? (
+          <EmptyState
+            icon={<Nfc size={18} aria-hidden="true" />}
+            title="No stamps yet"
+            body="Show your card at any member shop. Staff scan it, and your first stamp appears here straight away."
+            action={
+              <Link href="/explore" className={buttonClass("primary", "sm")}>
+                Browse businesses
+              </Link>
+            }
+          />
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {cards.map((card) => {
+              const merchant = byId(card.merchantId);
+              return (
+                <Link key={card.id} href={`/company/${card.merchantId}`} className="block">
+                  <StampCard
+                    points={card.stamps}
+                    goal={merchant?.stampGoal ?? 10}
+                    companyName={merchant?.name ?? "Unknown business"}
+                    compact
+                  />
+                </Link>
+              );
+            })}
+          </div>
+        )}
       </section>
 
-      {/* Feed */}
-      <div className="flex-1 flex flex-col">
-        {companies.length === 0 ? (
-          <section className="py-[80px] px-6 bg-[#f5f5f7] flex flex-col items-center justify-center text-center">
-            <p className="text-[40px] font-semibold tracking-[-0.374px] text-[#1d1d1f] mb-4">Your feed</p>
-            <p className="text-[17px] text-[#7a7a7a] tracking-[-0.374px] leading-[1.47] max-w-[400px] mb-10">
-              Follow local businesses to see their latest offers and updates here.
-            </p>
+      <section className="mb-10">
+        <SectionHeading
+          title="Offers for you"
+          count={myOffers.length || undefined}
+          action={
             <Link
               href="/explore"
-              className="rounded-full bg-[#0066cc] text-white px-[22px] py-[11px] text-[17px] tracking-[-0.374px] active:scale-95 transition-transform"
-              data-testid="link-explore-cta"
+              className="inline-flex h-11 items-center rounded-[8px] px-2 -mr-2 text-[13px] font-semibold text-primary hover:underline"
             >
-              Explore businesses
+              See all businesses
             </Link>
-          </section>
+          }
+        />
+        {myOffers.length === 0 ? (
+          <EmptyState
+            icon={<Ticket size={18} aria-hidden="true" />}
+            title={followed.length === 0 ? "You are not following anyone yet" : "No live offers right now"}
+            body={
+              followed.length === 0
+                ? "Follow the shops you visit and their offers show up here."
+                : "The businesses you follow have nothing running today."
+            }
+            action={
+              followed.length === 0 ? (
+                <Link href="/explore" className={buttonClass("primary", "sm")}>
+                  Explore businesses
+                </Link>
+              ) : undefined
+            }
+          />
         ) : (
-          companies.map((company, index) => {
-            const offerCount = allOffers.filter(
-              (o) => o.companyId === company.id && o.isActive && new Date(o.expiresAt) > new Date()
-            ).length;
-            return (
-              <CompanyTile key={company.id} company={company} offerCount={offerCount} index={index} />
-            );
-          })
+          <div className="grid gap-3 sm:grid-cols-2">
+            {myOffers.map((offer) => (
+              <OfferCard
+                key={offer.id}
+                offer={offer}
+                companyName={byId(offer.merchantId)?.name}
+                href={`/company/${offer.merchantId}`}
+              />
+            ))}
+          </div>
         )}
-      </div>
+      </section>
+
+      {followed.length > 0 && (
+        <section>
+          <SectionHeading title="Following" count={followed.length} />
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {followed.map((merchant) => (
+              <BusinessCard
+                key={merchant.id}
+                merchant={merchant}
+                offerCount={liveOffers.filter((o) => o.merchantId === merchant.id).length}
+                points={cards.find((c) => c.merchantId === merchant.id)?.stamps}
+                goal={merchant.stampGoal}
+              />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
 
-function CompanyTile({ company, offerCount, index }: { company: Company; offerCount: number; index: number }) {
-  const isDark = index % 2 !== 0;
+function greeting() {
+  const h = new Date().getHours();
+  if (h < 12) return "Good morning";
+  if (h < 18) return "Good afternoon";
+  return "Good evening";
+}
 
+function SignedOutHome({
+  merchantCount,
+  offerCount,
+  onSignIn,
+}: {
+  merchantCount: number;
+  offerCount: number;
+  onSignIn: () => void;
+}) {
   return (
-    <motion.section
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.4, delay: index * 0.08 }}
-      className={`py-[80px] px-6 flex flex-col items-center text-center ${
-        isDark ? "bg-[#272729] text-white" : "bg-white text-[#1d1d1f]"
-      }`}
-    >
-      {company.logo && (
-        <img
-          src={company.logo}
-          alt={company.name}
-          className="w-[120px] h-[120px] rounded-[18px] object-cover mb-6"
-          style={{ boxShadow: "rgba(0, 0, 0, 0.22) 3px 5px 30px" }}
-        />
-      )}
-      <h2 className="text-[28px] font-semibold tracking-[-0.374px] mb-2">{company.name}</h2>
-      <p className={`text-[17px] tracking-[-0.374px] mb-6 ${isDark ? "text-white/60" : "text-[#7a7a7a]"}`}>
-        {company.category}
-      </p>
-      {offerCount > 0 && (
-        <div className={`mb-6 px-4 py-1.5 rounded-full text-[14px] tracking-[-0.224px] ${isDark ? "bg-white/10 text-white/80" : "bg-[#f5f5f7] text-[#1d1d1f]"}`}>
-          {offerCount} active offer{offerCount === 1 ? "" : "s"}
+    <div className="mx-auto max-w-[1120px] px-4 py-10 sm:px-6 sm:py-14">
+      <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+            The high street, in your pocket
+          </p>
+          <h1 className="font-display mt-3 text-[34px] font-extrabold leading-[1.08] sm:text-[44px]">
+            Every loyalty card you own, on one phone.
+          </h1>
+          <p className="mt-4 max-w-[48ch] text-[16px] leading-[1.6] text-ink-2">
+            Show your card at the counter, staff scan it, and the stamp lands instantly — no app
+            to open, no paper card to lose, no plastic in your wallet.
+          </p>
+
+          <div className="mt-7 flex flex-wrap gap-3">
+            <Button onClick={onSignIn} data-testid="btn-home-signin">
+              Set up your card
+            </Button>
+            <Link href="/explore" className={buttonClass("secondary", "md")}>
+              <Search size={16} aria-hidden="true" />
+              Browse businesses
+            </Link>
+          </div>
+
+          <dl className="mt-9 flex gap-8 border-t border-rule pt-5">
+            <div>
+              <dt className="text-[12px] uppercase tracking-[0.1em] text-muted-foreground">
+                Businesses
+              </dt>
+              <dd className="font-display text-[26px] font-extrabold tnum">{merchantCount}</dd>
+            </div>
+            <div>
+              <dt className="text-[12px] uppercase tracking-[0.1em] text-muted-foreground">
+                Live offers
+              </dt>
+              <dd className="font-display text-[26px] font-extrabold tnum">{offerCount}</dd>
+            </div>
+            <div>
+              <dt className="text-[12px] uppercase tracking-[0.1em] text-muted-foreground">
+                Stamps to a reward
+              </dt>
+              <dd className="font-display text-[26px] font-extrabold tnum">10</dd>
+            </div>
+          </dl>
         </div>
-      )}
-      <Link
-        href={`/company/${company.id}`}
-        className="rounded-full bg-[#0066cc] text-white px-[22px] py-[11px] text-[17px] tracking-[-0.374px] active:scale-95 transition-transform"
-        data-testid={`link-visit-${company.id}`}
-      >
-        Visit page
-      </Link>
-    </motion.section>
+
+        <div className="lg:justify-self-end lg:w-[360px]">
+          <StampCard points={7} companyName="Café Nero" />
+          <p className="mt-3 text-center text-[13px] text-muted-foreground">
+            Seven visits in. Three to go.
+          </p>
+        </div>
+      </div>
+
+      <section className="mt-16 border-t border-rule pt-10">
+        <SectionHeading title="How it works" />
+        <ol className="grid gap-4 sm:grid-cols-3">
+          {[
+            { n: 1, t: "Show your card", d: "Open your card, or the pass in your Wallet, at the counter." },
+            { n: 2, t: "Staff scan it", d: "One stamp per visit, added to that shop's card straight away." },
+            { n: 3, t: "Claim your reward", d: "A full card unlocks the reward. Staff confirm as they hand it over." },
+          ].map((step) => (
+            <li key={step.n} className="card-surface shadow-card p-5">
+              <span className="grid h-8 w-8 place-items-center rounded-full bg-primary text-primary-foreground font-display text-[15px] font-bold tnum">
+                {step.n}
+              </span>
+              <h3 className="mt-3 text-[16px] font-semibold">{step.t}</h3>
+              <p className="mt-1.5 text-[14px] leading-[1.55] text-ink-2">{step.d}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
   );
 }

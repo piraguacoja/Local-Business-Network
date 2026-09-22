@@ -1,177 +1,336 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import {
-  type User,
-  useGetUsersMe,
-  usePostAuthLogin,
-  usePostAuthLogout,
-  getGetUsersMeQueryKey,
-  setAuthTokenGetter,
-} from '@workspace/api-client-react';
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import {
+  EmailAuthProvider,
+  isSignInWithEmailLink,
+  linkWithCredential,
+  onAuthStateChanged,
+  sendSignInLinkToEmail,
+  signInAnonymously,
+  signInWithEmailLink,
+  signOut,
+  type User as FirebaseUser,
+} from 'firebase/auth';
+import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+
+import { auth, db, usingEmulator } from '@/lib/firebase';
+import { useCustomer } from '@/lib/data/hooks';
+import { updateProfile } from '@/lib/data/mutations';
+import type { CustomerProfile } from '@/lib/data/types';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from '@/components/ui/dialog';
+import { Button, TextField } from '@/components/app/kit';
 
-const TOKEN_KEY = 'lnfc_token';
+const PENDING_EMAIL = 'lnfc_pending_email';
+const PENDING_NAME = 'lnfc_pending_name';
+
+/* =============================================================================
+   Auth model.
+
+   Everyone is signed in from the first paint — anonymously. That is what makes
+   "stamp first, identify later" possible: a card can exist before a name does.
+   Claiming the account sends an email link and upgrades the SAME uid through
+   linkWithCredential, so stamps collected anonymously carry over rather than
+   needing to be merged.
+
+   `currentUser` is the *claimed* profile, so every existing signed-in / signed-
+   out branch in the UI keeps its meaning.
+   ========================================================================== */
 
 interface AuthContextValue {
-  currentUser: User | null;
-  token: string | null;
+  /** Present from the first paint. Anonymous until claimed. */
+  uid: string | null;
+  /** The customer document, claimed or not. */
+  profile: CustomerProfile | null;
+  /** The profile once it has a name on it, else null. */
+  currentUser: CustomerProfile | null;
   isLoadingUser: boolean;
   login: (name: string, email: string) => Promise<void>;
   logout: () => Promise<void>;
   openLogin: () => void;
-  refreshUser: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue>({
+  uid: null,
+  profile: null,
   currentUser: null,
-  token: null,
-  isLoadingUser: false,
+  isLoadingUser: true,
   login: async () => {},
   logout: async () => {},
   openLogin: () => {},
-  refreshUser: () => {},
 });
 
 export function useAuth() {
   return useContext(AuthContext);
 }
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const queryClient = useQueryClient();
+/** Creates the customer document, and claims one random identity token for it. */
+async function ensureCustomerDoc(uid: string): Promise<void> {
+  const ref = doc(db, 'customers', uid);
+  if ((await getDoc(ref)).exists()) return;
 
-  // Initialize token and set auth getter synchronously before first render
-  const [token, setToken] = useState<string | null>(() => {
-    const stored = localStorage.getItem(TOKEN_KEY);
-    if (stored) setAuthTokenGetter(() => stored);
-    return stored;
+  const identityToken = crypto.randomUUID();
+  await setDoc(ref, {
+    displayName: null,
+    email: null,
+    avatar: '',
+    identityToken,
+    isAnonymous: true,
+    followedMerchants: [],
+    joinedVia: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
   });
 
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  // The token → uid map the staff scanner resolves. Server-read only.
+  await setDoc(doc(db, 'identityIndex', identityToken), {
+    uid,
+    createdAt: serverTimestamp(),
+  }).catch(() => {
+    /* A second tab raced us to it; the customer document is what matters. */
+  });
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [uid, setUid] = useState<string | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const completing = useRef(false);
+
   const [showLogin, setShowLogin] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [formError, setFormError] = useState('');
+  const [linkSent, setLinkSent] = useState(false);
+  const [devLink, setDevLink] = useState<string | null>(null);
 
-  // Keep the auth token getter in sync whenever token changes
+  const { data: profile, loading: profileLoading } = useCustomer(uid);
+
+  /* Completes a sign-in link, preserving the anonymous uid where possible. */
+  const completeEmailLink = useCallback(async (user: FirebaseUser) => {
+    const href = window.location.href;
+    const storedEmail = localStorage.getItem(PENDING_EMAIL);
+    if (!storedEmail) return;
+
+    const credential = EmailAuthProvider.credentialWithLink(storedEmail, href);
+    let finalUid = user.uid;
+
+    try {
+      // The good path: the anonymous account becomes a permanent one in place.
+      const result = await linkWithCredential(user, credential);
+      finalUid = result.user.uid;
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      if (
+        code === 'auth/credential-already-in-use' ||
+        code === 'auth/email-already-in-use' ||
+        code === 'auth/provider-already-linked'
+      ) {
+        // They already have an account on this email — sign into it instead.
+        const result = await signInWithEmailLink(auth, storedEmail, href);
+        finalUid = result.user.uid;
+      } else {
+        throw err;
+      }
+    }
+
+    await ensureCustomerDoc(finalUid);
+    const pendingName = localStorage.getItem(PENDING_NAME);
+    await updateProfile(finalUid, {
+      displayName: pendingName || storedEmail.split('@')[0],
+      email: storedEmail,
+    });
+
+    localStorage.removeItem(PENDING_EMAIL);
+    localStorage.removeItem(PENDING_NAME);
+    // Drop the credential out of the address bar.
+    window.history.replaceState({}, '', window.location.pathname);
+  }, []);
+
   useEffect(() => {
-    setAuthTokenGetter(token ? () => token : null);
-  }, [token]);
+    return onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        try {
+          await signInAnonymously(auth);
+        } catch (err) {
+          console.error('Anonymous sign-in failed', err);
+          setAuthReady(true);
+        }
+        return; // this handler fires again with the new user
+      }
 
-  // Restore user from API when token exists
-  const { data: userFromApi, isLoading: queryIsLoading } = useGetUsersMe({
-    query: { enabled: !!token, retry: false, queryKey: getGetUsersMeQueryKey() },
-  });
+      try {
+        await ensureCustomerDoc(user.uid);
+        if (isSignInWithEmailLink(auth, window.location.href) && !completing.current) {
+          completing.current = true;
+          await completeEmailLink(user);
+        }
+      } catch (err) {
+        console.error('Session setup failed', err);
+      }
 
-  useEffect(() => {
-    if (userFromApi) setCurrentUser(userFromApi);
-  }, [userFromApi]);
+      setUid(auth.currentUser?.uid ?? user.uid);
+      setAuthReady(true);
+    });
+  }, [completeEmailLink]);
 
-  // isLoadingUser: true only while we have a token but haven't resolved the user yet
-  const isLoadingUser = !!token && queryIsLoading && !currentUser;
+  const login = useCallback(async (userName: string, userEmail: string) => {
+    const cleanEmail = userEmail.trim().toLowerCase();
+    localStorage.setItem(PENDING_EMAIL, cleanEmail);
+    localStorage.setItem(PENDING_NAME, userName.trim());
 
-  const { mutateAsync: loginApi } = usePostAuthLogin();
-  const { mutateAsync: logoutApi } = usePostAuthLogout();
+    await sendSignInLinkToEmail(auth, cleanEmail, {
+      url: `${window.location.origin}${window.location.pathname}`,
+      handleCodeInApp: true,
+    });
+    setLinkSent(true);
 
-  const login = useCallback(
-    async (userName: string, userEmail: string) => {
-      const response = await loginApi({
-        data: { name: userName.trim(), email: userEmail.trim().toLowerCase() },
-      });
-      const newToken = response.token;
-      localStorage.setItem(TOKEN_KEY, newToken);
-      setToken(newToken);
-      setAuthTokenGetter(() => newToken);
-      setCurrentUser(response.user);
-      setShowLogin(false);
-      setName('');
-      setEmail('');
-      setFormError('');
-    },
-    [loginApi],
-  );
+    // Local convenience only: the emulator never sends mail, so surface the
+    // link it generated instead of making you dig through its logs.
+    if (usingEmulator) {
+      try {
+        const res = await fetch(
+          'http://127.0.0.1:9099/emulator/v1/projects/demo-localnfc/oobCodes',
+        );
+        const body = (await res.json()) as {
+          oobCodes?: { email: string; oobLink: string }[];
+        };
+        const match = [...(body.oobCodes ?? [])]
+          .reverse()
+          .find((c) => c.email === cleanEmail);
+        if (match) setDevLink(match.oobLink);
+      } catch {
+        /* emulator not reachable — the console log still has it */
+      }
+    }
+  }, []);
 
   const logout = useCallback(async () => {
-    try {
-      await logoutApi();
-    } catch {
-      // ignore server errors — clear local state regardless
-    }
-    localStorage.removeItem(TOKEN_KEY);
-    setToken(null);
-    setAuthTokenGetter(null);
-    setCurrentUser(null);
-    queryClient.clear();
-  }, [logoutApi, queryClient]);
+    await signOut(auth);
+    setUid(null);
+    // onAuthStateChanged issues a fresh anonymous session immediately.
+  }, []);
 
-  const openLogin = useCallback(() => setShowLogin(true), []);
-
-  const refreshUser = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: getGetUsersMeQueryKey() });
-  }, [queryClient]);
+  const openLogin = useCallback(() => {
+    setShowLogin(true);
+    setLinkSent(false);
+    setDevLink(null);
+    setFormError('');
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
-    if (!name.trim()) { setFormError('Please enter your name.'); return; }
-    if (!email.trim() || !email.includes('@')) { setFormError('Please enter a valid email.'); return; }
+    if (!name.trim()) {
+      setFormError('Enter your name so shops know who is at the counter.');
+      return;
+    }
+    if (!email.trim() || !email.includes('@')) {
+      setFormError('That email address does not look right.');
+      return;
+    }
     try {
       await login(name, email);
-    } catch {
-      setFormError('Login failed. Please try again.');
+    } catch (err) {
+      console.error(err);
+      setFormError('We could not send the link. Check the address and try again.');
     }
   };
 
+  const currentUser = profile?.displayName ? profile : null;
+
   return (
-    <AuthContext.Provider value={{ currentUser, token, isLoadingUser, login, logout, openLogin, refreshUser }}>
+    <AuthContext.Provider
+      value={{
+        uid,
+        profile,
+        currentUser,
+        isLoadingUser: !authReady || (!!uid && profileLoading),
+        login,
+        logout,
+        openLogin,
+      }}
+    >
       {children}
+
       <Dialog open={showLogin} onOpenChange={setShowLogin}>
-        <DialogContent className="sm:max-w-sm rounded-[18px] border border-[#e0e0e0] p-8">
-          <DialogHeader className="space-y-1">
-            <DialogTitle className="text-[28px] font-semibold tracking-[-0.374px] text-[#1d1d1f]" data-testid="login-dialog-title">
-              Sign in
+        <DialogContent className="sm:max-w-[400px] card-surface shadow-raised p-6">
+          <DialogHeader className="space-y-1.5 text-left">
+            <DialogTitle
+              className="font-display text-[24px] font-extrabold leading-tight"
+              data-testid="login-dialog-title"
+            >
+              {linkSent ? 'Check your email' : 'Keep your stamps'}
             </DialogTitle>
-            <DialogDescription className="text-[17px] text-[#7a7a7a] tracking-[-0.374px] leading-[1.47]">
-              Enter your name and email to continue.
+            <DialogDescription className="text-[14px] leading-[1.55] text-ink-2">
+              {linkSent
+                ? `We sent a sign-in link to ${email}. Open it on this phone and your card is saved.`
+                : 'No password. Your stamps already exist on this device — add an email so they survive a new phone.'}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-            <div className="space-y-2">
-              <label className="text-[14px] font-semibold text-[#1d1d1f] tracking-[-0.224px]">Name</label>
-              <input
-                data-testid="input-login-name"
-                type="text"
+
+          {linkSent ? (
+            <div className="mt-5 space-y-3">
+              {devLink && (
+                <a
+                  href={devLink}
+                  className="block rounded-[10px] border border-dashed border-rule-strong bg-surface-2 p-3 text-[13px] font-semibold text-primary break-all"
+                  data-testid="dev-signin-link"
+                >
+                  Emulator: open sign-in link →
+                </a>
+              )}
+              <Button
+                variant="secondary"
+                className="w-full"
+                onClick={() => setLinkSent(false)}
+              >
+                Use a different email
+              </Button>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+              <TextField
+                id="login-name"
+                label="Name"
+                required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Your name"
-                className="w-full h-11 rounded-full border border-[#e0e0e0] px-5 text-[17px] text-[#1d1d1f] tracking-[-0.374px] outline-none focus:border-[#0066cc] transition-colors bg-white"
+                autoComplete="name"
+                data-testid="input-login-name"
               />
-            </div>
-            <div className="space-y-2">
-              <label className="text-[14px] font-semibold text-[#1d1d1f] tracking-[-0.224px]">Email</label>
-              <input
-                data-testid="input-login-email"
+              <TextField
+                id="login-email"
+                label="Email"
                 type="email"
+                required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full h-11 rounded-full border border-[#e0e0e0] px-5 text-[17px] text-[#1d1d1f] tracking-[-0.374px] outline-none focus:border-[#0066cc] transition-colors bg-white"
+                autoComplete="email"
+                data-testid="input-login-email"
               />
-            </div>
-            {formError && <p className="text-[14px] text-red-500 tracking-[-0.224px]">{formError}</p>}
-            <button
-              data-testid="button-login-submit"
-              type="submit"
-              className="w-full rounded-full bg-[#0066cc] text-white text-[17px] tracking-[-0.374px] py-[11px] font-normal active:scale-95 transition-transform cursor-pointer mt-2"
-            >
-              Continue
-            </button>
-          </form>
+              {formError && (
+                <p role="alert" className="text-[13px] font-semibold text-destructive">
+                  {formError}
+                </p>
+              )}
+              <Button type="submit" className="w-full" data-testid="button-login-submit">
+                Send sign-in link
+              </Button>
+            </form>
+          )}
         </DialogContent>
       </Dialog>
     </AuthContext.Provider>

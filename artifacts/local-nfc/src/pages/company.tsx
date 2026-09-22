@@ -1,253 +1,203 @@
-import { useParams } from "wouter";
-import { useQueryClient } from "@tanstack/react-query";
-import {
-  useGetCompaniesId,
-  useGetOffers,
-  useGetUsersMeBonusCards,
-  usePostUsersMeFollowsCompanyId,
-  useDeleteUsersMeFollowsCompanyId,
-  useGetUsersMe,
-  getGetUsersMeQueryKey,
-  getGetCompaniesIdQueryKey,
-  getGetOffersQueryKey,
-  getGetUsersMeBonusCardsQueryKey,
-} from "@workspace/api-client-react";
+import { useState } from "react";
+import { Link, useParams } from "wouter";
+import { ArrowLeft, Facebook, Globe, Instagram, MapPin, Ticket } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
-import { motion } from "framer-motion";
-import { Globe, Instagram, MapPin, Facebook } from "lucide-react";
-
-function getTier(points: number): string {
-  if (points >= 10) return 'Gold';
-  if (points >= 5) return 'Silver';
-  return 'Member';
-}
-
-function CircularProgress({ points, max = 10 }: { points: number; max?: number }) {
-  const r = 44;
-  const circ = 2 * Math.PI * r;
-  const pct = Math.min(points / max, 1);
-  const dashoffset = circ * (1 - pct);
-  return (
-    <svg width="112" height="112" viewBox="0 0 112 112" className="-rotate-90">
-      <circle cx="56" cy="56" r={r} fill="none" stroke="#e0e0e0" strokeWidth="5" />
-      <circle
-        cx="56"
-        cy="56"
-        r={r}
-        fill="none"
-        stroke="#0066cc"
-        strokeWidth="5"
-        strokeDasharray={circ}
-        strokeDashoffset={dashoffset}
-        strokeLinecap="round"
-        className="transition-all duration-1000 ease-out"
-      />
-    </svg>
-  );
-}
+import { useMerchant, useMyCards, useOffers } from "@/lib/data/hooks";
+import { followMerchant, unfollowMerchant } from "@/lib/data/mutations";
+import { isLive } from "@/lib/data/types";
+import {
+  BizMark,
+  Button,
+  Chip,
+  EmptyState,
+  SectionHeading,
+  buttonClass,
+} from "@/components/app/kit";
+import { StampCard } from "@/components/app/stamp-card";
+import { OfferCard } from "@/components/app/business-card";
 
 export default function CompanyPage() {
   const { id } = useParams<{ id: string }>();
-  const { currentUser, openLogin } = useAuth();
-  const queryClient = useQueryClient();
+  const { uid, currentUser, openLogin } = useAuth();
+  const [pending, setPending] = useState(false);
 
-  const { data: company, isError } = useGetCompaniesId(id!, {
-    query: { enabled: !!id, queryKey: getGetCompaniesIdQueryKey(id!) },
-  });
-  const { data: offers = [] } = useGetOffers({ companyId: id }, {
-    query: { enabled: !!id, queryKey: getGetOffersQueryKey({ companyId: id }) },
-  });
-  const { data: bonusCards = [] } = useGetUsersMeBonusCards({
-    query: { enabled: !!currentUser, queryKey: getGetUsersMeBonusCardsQueryKey() },
-  });
-  const { data: userData } = useGetUsersMe({ query: { enabled: !!currentUser, queryKey: getGetUsersMeQueryKey() } });
+  const { data: merchant, loading, error } = useMerchant(id);
+  const { data: allOffers } = useOffers(id);
+  const { data: cards } = useMyCards(uid);
 
-  const bonusCard = bonusCards.find((b) => b.companyId === id) ?? null;
-  const isFollowing = userData?.followedCompanies.includes(id!) ?? false;
+  const offers = allOffers.filter((o) => isLive(o));
+  const card = cards.find((c) => c.merchantId === id);
+  const points = card?.stamps ?? 0;
+  const isFollowing = currentUser?.followedMerchants.includes(id!) ?? false;
 
-  const followMutation = usePostUsersMeFollowsCompanyId({
-    mutation: {
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetUsersMeQueryKey() }),
-    },
-  });
-  const unfollowMutation = useDeleteUsersMeFollowsCompanyId({
-    mutation: {
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetUsersMeQueryKey() }),
-    },
-  });
-
-  const handleFollow = () => {
-    if (!currentUser) { openLogin(); return; }
-    if (!id) return;
-    if (isFollowing) {
-      unfollowMutation.mutate({ companyId: id });
-    } else {
-      followMutation.mutate({ companyId: id });
+  const handleFollow = async () => {
+    if (!currentUser || !uid || !id) {
+      openLogin();
+      return;
+    }
+    setPending(true);
+    try {
+      if (isFollowing) await unfollowMerchant(uid, id);
+      else await followMerchant(uid, id);
+    } finally {
+      setPending(false);
     }
   };
 
-  if (isError) {
+  if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-[#1d1d1f] text-[17px]">
-        Company not found.
+      <div className="mx-auto max-w-[1120px] px-4 py-10 sm:px-6" aria-busy="true">
+        <div className="h-6 w-24 rounded bg-surface-2" />
+        <div className="mt-6 h-28 rounded-[var(--radius)] bg-surface-2" />
+        <div className="mt-4 h-64 rounded-[var(--radius)] bg-surface-2" />
+        <span className="sr-only">Loading business…</span>
       </div>
     );
   }
 
-  if (!company) {
+  if (!merchant || error) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-[#7a7a7a] text-[17px]">
-        Loading...
+      <div className="mx-auto max-w-[560px] px-4 py-20">
+        <EmptyState
+          title="We can’t find that business"
+        titleAs="h1"
+          body="It may have left the network, or the link is out of date."
+          action={
+            <Link href="/explore" className={buttonClass("primary", "sm")}>
+              Back to the directory
+            </Link>
+          }
+        />
       </div>
     );
   }
 
-  const points = bonusCard?.points ?? 0;
+  const social = merchant.socialLinks ?? {};
+  const socialLinks = [
+    social.website && { href: social.website, label: `${merchant.name} website`, Icon: Globe, key: "website" },
+    social.instagram && {
+      href: `https://instagram.com/${social.instagram}`,
+      label: `${merchant.name} on Instagram`,
+      Icon: Instagram,
+      key: "instagram",
+    },
+    social.facebook && {
+      href: `https://facebook.com/${social.facebook}`,
+      label: `${merchant.name} on Facebook`,
+      Icon: Facebook,
+      key: "facebook",
+    },
+    social.mapsUrl && { href: social.mapsUrl, label: `${merchant.name} on the map`, Icon: MapPin, key: "maps" },
+  ].filter(Boolean) as { href: string; label: string; Icon: typeof Globe; key: string }[];
 
   return (
-    <div className="min-h-[100dvh] bg-white flex flex-col font-sans">
+    <div className="mx-auto max-w-[1120px] px-4 py-6 sm:px-6 sm:py-8">
+      <Link
+        href="/explore"
+        className="inline-flex h-11 items-center gap-1.5 -ml-2 rounded-[8px] px-2 text-[13px] font-semibold text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <ArrowLeft size={15} aria-hidden="true" />
+        All businesses
+      </Link>
 
-      {/* Hero — dark tile */}
-      <section className="py-[80px] px-6 bg-[#272729] text-white flex flex-col items-center text-center">
-        {company.logo && (
-          <motion.img
-            initial={{ opacity: 0, scale: 0.92 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.5 }}
-            src={company.logo}
-            alt={company.name}
-            className="w-[140px] h-[140px] rounded-[24px] object-cover mb-8"
-            style={{ boxShadow: "rgba(0, 0, 0, 0.22) 3px 5px 30px" }}
-          />
-        )}
-        <motion.h1
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.1 }}
-          className="text-[40px] font-semibold tracking-[-0.374px] leading-[1.1] mb-3"
-        >
-          {company.name}
-        </motion.h1>
-        <p className="text-[17px] text-white/60 tracking-[-0.374px] leading-[1.47] max-w-[560px] mb-8">
-          {company.description}
-        </p>
+      <header className="mt-2 flex flex-col gap-5 border-b border-rule pb-7 sm:flex-row sm:items-start">
+        <BizMark name={merchant.name} logo={merchant.logo} size={72} className="rounded-[12px]" />
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+            {merchant.category}
+          </p>
+          <h1 className="font-display mt-1.5 text-[30px] font-extrabold leading-[1.1] sm:text-[36px]">
+            {merchant.name}
+          </h1>
+          {merchant.description && (
+            <p className="mt-3 max-w-[60ch] text-[15px] leading-[1.6] text-ink-2">
+              {merchant.description}
+            </p>
+          )}
 
-        <div className="flex gap-3 flex-wrap justify-center">
-          <button
-            onClick={handleFollow}
-            className={`rounded-full px-[22px] py-[11px] text-[17px] tracking-[-0.374px] active:scale-95 transition-transform ${
-              isFollowing
-                ? "border border-white/40 text-white bg-transparent"
-                : "bg-[#0066cc] text-white"
-            }`}
-            data-testid="btn-follow-toggle"
-          >
-            {isFollowing ? "Following" : "Follow"}
-          </button>
+          {socialLinks.length > 0 && (
+            <ul className="mt-3 flex flex-wrap items-center gap-1 -ml-2">
+              {socialLinks.map(({ href, label, Icon, key }) => (
+                <li key={key}>
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={label}
+                    title={label}
+                    className={buttonClass("ghost", "icon")}
+                    data-testid={`link-${key}`}
+                  >
+                    <Icon size={17} aria-hidden="true" />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
-        {/* Social links */}
-        {(company.socialLinks.website || company.socialLinks.instagram || company.socialLinks.mapsUrl || company.socialLinks.facebook) && (
-          <div className="flex gap-5 mt-8">
-            {company.socialLinks.website && (
-              <a href={company.socialLinks.website} target="_blank" rel="noreferrer" className="text-white/50 hover:text-white transition-colors" data-testid="link-website">
-                <Globe size={18} />
-              </a>
-            )}
-            {company.socialLinks.instagram && (
-              <a href={`https://instagram.com/${company.socialLinks.instagram}`} target="_blank" rel="noreferrer" className="text-white/50 hover:text-white transition-colors" data-testid="link-instagram">
-                <Instagram size={18} />
-              </a>
-            )}
-            {company.socialLinks.facebook && (
-              <a href={`https://facebook.com/${company.socialLinks.facebook}`} target="_blank" rel="noreferrer" className="text-white/50 hover:text-white transition-colors" data-testid="link-facebook">
-                <Facebook size={18} />
-              </a>
-            )}
-            {company.socialLinks.mapsUrl && (
-              <a href={company.socialLinks.mapsUrl} target="_blank" rel="noreferrer" className="text-white/50 hover:text-white transition-colors" data-testid="link-maps">
-                <MapPin size={18} />
-              </a>
-            )}
-          </div>
-        )}
-      </section>
+        <Button
+          variant={isFollowing ? "soft" : "primary"}
+          onClick={handleFollow}
+          aria-pressed={isFollowing}
+          disabled={pending}
+          className="sm:mt-6"
+          data-testid="btn-follow-toggle"
+        >
+          {isFollowing ? "Following" : "Follow"}
+        </Button>
+      </header>
 
-      {/* Bonus card — parchment tile */}
-      <section className="py-[80px] px-6 bg-[#f5f5f7]">
-        <div className="max-w-[720px] mx-auto">
-          <h2 className="text-[28px] font-semibold tracking-[-0.374px] text-center text-[#1d1d1f] mb-8">
-            Your loyalty card
-          </h2>
-          <div className="bg-white rounded-[18px] border border-[#e0e0e0] p-8 flex flex-col items-center text-center">
-            <div className="relative w-[112px] h-[112px] flex items-center justify-center mb-4">
-              <CircularProgress points={points} />
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-[28px] font-semibold text-[#1d1d1f] leading-none">{points}</span>
-                <span className="text-[12px] text-[#7a7a7a]">/ 10</span>
-              </div>
-            </div>
-
-            {points >= 10 ? (
-              <div className="mt-2">
-                <p className="text-[17px] font-semibold text-[#0066cc] tracking-[-0.374px]">Reward unlocked!</p>
-                <p className="text-[14px] text-[#7a7a7a] mt-1 tracking-[-0.224px]">Show this screen to staff to claim your reward.</p>
-              </div>
-            ) : (
-              <div className="mt-2">
-                <p className="text-[17px] text-[#1d1d1f] tracking-[-0.374px] font-semibold">{getTier(points)}</p>
-                <p className="text-[14px] text-[#7a7a7a] mt-1 tracking-[-0.224px]">
-                  {10 - points} more visit{10 - points === 1 ? "" : "s"} to unlock your reward
-                </p>
-              </div>
-            )}
-
-            {!currentUser && (
-              <button
+      <div className="mt-8 grid gap-8 lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-10">
+        <aside>
+          <SectionHeading title="Your card" />
+          <StampCard points={points} goal={merchant.stampGoal} companyName={merchant.name} />
+          <p className="mt-3 text-[13px] text-muted-foreground">
+            {merchant.stampGoal} stamps earns {merchant.rewardText}.
+          </p>
+          {!currentUser && (
+            <div className="mt-3 rounded-[var(--radius)] border border-dashed border-rule-strong bg-surface-2 p-4">
+              <p className="text-[14px] text-ink-2">
+                Your stamps live on this device. Add an email so they survive a new phone.
+              </p>
+              <Button
+                size="sm"
                 onClick={openLogin}
-                className="mt-6 text-[14px] text-[#0066cc] tracking-[-0.224px]"
+                className="mt-3 w-full"
                 data-testid="btn-login-for-points"
               >
-                Sign in to track your points
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
+                Keep my stamps
+              </Button>
+            </div>
+          )}
+        </aside>
 
-      {/* Offers — white tile */}
-      <section className="py-[80px] px-6 bg-white">
-        <div className="max-w-[720px] mx-auto">
-          <h2 className="text-[28px] font-semibold tracking-[-0.374px] text-center text-[#1d1d1f] mb-8">
-            Active offers
-          </h2>
+        <section>
+          <SectionHeading title="Current offers" count={offers.length || undefined} />
           {offers.length === 0 ? (
-            <p className="text-center text-[17px] text-[#7a7a7a] tracking-[-0.374px]">
-              No active offers right now.
-            </p>
+            <EmptyState
+              icon={<Ticket size={18} aria-hidden="true" />}
+              title="No offers running right now"
+              body={`Follow ${merchant.name} and we’ll put their next one on your home screen.`}
+              action={
+                !isFollowing ? (
+                  <Button size="sm" onClick={handleFollow}>
+                    Follow {merchant.name}
+                  </Button>
+                ) : (
+                  <Chip tone="brand">You’re following</Chip>
+                )
+              }
+            />
           ) : (
-            <div className="flex flex-col gap-4">
+            <div className="grid gap-3 sm:grid-cols-2">
               {offers.map((offer) => (
-                <div
-                  key={offer.id}
-                  className="bg-white rounded-[18px] border border-[#e0e0e0] p-6"
-                  data-testid={`card-offer-${offer.id}`}
-                >
-                  <h3 className="text-[20px] font-semibold tracking-[-0.374px] text-[#1d1d1f] mb-2">
-                    {offer.title}
-                  </h3>
-                  <p className="text-[17px] text-[#7a7a7a] tracking-[-0.374px] leading-[1.47] mb-4">
-                    {offer.description}
-                  </p>
-                  <p className="text-[12px] text-[#7a7a7a] uppercase tracking-[0.08px] font-semibold">
-                    Valid until {new Date(offer.expiresAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}
-                  </p>
-                </div>
+                <OfferCard key={offer.id} offer={offer} />
               ))}
             </div>
           )}
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
   );
 }

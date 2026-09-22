@@ -1,152 +1,124 @@
-import { useEffect, useState } from "react";
-import { useParams, useLocation } from "wouter";
-import { useQueryClient } from "@tanstack/react-query";
-import {
-  usePostNfcSlugTap,
-  getGetUsersMeBonusCardsQueryKey,
-  ApiError,
-} from "@workspace/api-client-react";
+import { useMemo } from "react";
+import { Link, useParams } from "wouter";
+import { Nfc, Ticket } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
-import { motion } from "framer-motion";
+import { useMerchants, useMyCards, useOffers } from "@/lib/data/hooks";
+import { isLive } from "@/lib/data/types";
+import { Button, EmptyState, buttonClass } from "@/components/app/kit";
+import { StampCard } from "@/components/app/stamp-card";
+import { IdentityCode } from "@/components/app/identity-code";
+
+/* =============================================================================
+   The tag landing page.
+
+   This used to grant a stamp: a public slug, a POST, a point. Anyone who
+   photographed the tag could stamp themselves from anywhere, forever, without
+   buying anything. It is now discovery only — it introduces the shop and shows
+   the customer the card staff will scan. Issuing a stamp moved to the merchant
+   side (P1), where it sits next to a transaction.
+   ========================================================================== */
 
 export default function NfcLanding() {
   const { slug } = useParams<{ slug: string }>();
-  const [, setLocation] = useLocation();
-  const { openLogin } = useAuth();
-  const queryClient = useQueryClient();
-  const [status, setStatus] = useState<"loading" | "stamped" | "guest" | "notfound">("loading");
-  const [companyId, setCompanyId] = useState<string | null>(null);
+  const { uid, profile, currentUser, openLogin } = useAuth();
 
-  const tapMutation = usePostNfcSlugTap();
+  const { data: merchants, loading } = useMerchants();
+  const { data: allOffers } = useOffers();
+  const { data: cards } = useMyCards(uid);
 
-  useEffect(() => {
-    if (!slug) { setLocation("/"); return; }
+  const merchant = useMemo(
+    () => merchants.find((m) => m.joinSlug === slug || m.id === slug),
+    [merchants, slug],
+  );
 
-    tapMutation.mutate(
-      { slug },
-      {
-        onSuccess: (data) => {
-          setCompanyId(data.bonusCard.companyId);
-          setStatus("stamped");
-          queryClient.invalidateQueries({ queryKey: getGetUsersMeBonusCardsQueryKey() });
-        },
-        onError: (error) => {
-          const apiError = error as unknown as ApiError;
-          if (apiError.status === 404) {
-            setStatus("notfound");
-          } else {
-            // 401 or any other error → guest state
-            setStatus("guest");
-          }
-        },
-      },
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-[440px] px-4 py-16" aria-busy="true">
+        <div className="h-40 rounded-[var(--radius)] bg-surface-2" />
+        <span className="sr-only">Reading the card…</span>
+      </div>
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug]);
+  }
 
-  // Redirect after stamped
-  useEffect(() => {
-    if (status !== "stamped" || !companyId) return;
-    const timer = setTimeout(() => setLocation(`/company/${companyId}`), 2200);
-    return () => clearTimeout(timer);
-  }, [status, companyId, setLocation]);
+  if (!merchant) {
+    return (
+      <div className="mx-auto max-w-[520px] px-4 py-16 sm:py-24">
+        <EmptyState
+          icon={<Nfc size={18} aria-hidden="true" />}
+          title="That card isn’t registered"
+        titleAs="h1"
+          body="This tag doesn’t belong to a business on the network yet. Ask the shop to check their LocalNFC setup."
+          action={
+            <Link href="/explore" className={buttonClass("primary", "sm")}>
+              Browse businesses
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
 
-  // Redirect after not found
-  useEffect(() => {
-    if (status !== "notfound") return;
-    const timer = setTimeout(() => setLocation("/"), 2000);
-    return () => clearTimeout(timer);
-  }, [status, setLocation]);
-
-  // Redirect guest after delay
-  useEffect(() => {
-    if (status !== "guest") return;
-    const timer = setTimeout(() => setLocation("/explore"), 3000);
-    return () => clearTimeout(timer);
-  }, [status, setLocation]);
+  const card = cards.find((c) => c.merchantId === merchant.id);
+  const offers = allOffers.filter((o) => o.merchantId === merchant.id && isLive(o));
 
   return (
-    <div className="min-h-screen bg-[#272729] flex flex-col items-center justify-center px-6">
-      {status === "notfound" ? (
-        <motion.p
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          className="text-[17px] text-white/60 tracking-[-0.374px]"
-        >
-          Business not found. Redirecting...
-        </motion.p>
-      ) : (
+    <div className="mx-auto max-w-[520px] px-4 py-10 sm:py-14">
+      <div className="text-center">
+        <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-primary-soft text-primary">
+          <Nfc size={24} aria-hidden="true" />
+        </span>
+        <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+          You’re at
+        </p>
+        <h1 className="font-display mt-1 text-[30px] font-extrabold leading-tight">
+          {merchant.name}
+        </h1>
+        <p className="mt-2 text-[15px] leading-[1.55] text-ink-2">
+          {merchant.stampGoal} stamps here earns {merchant.rewardText}.
+        </p>
+      </div>
+
+      <div className="mt-8">
+        <StampCard
+          points={card?.stamps ?? 0}
+          goal={merchant.stampGoal}
+          companyName={merchant.name}
+        />
+      </div>
+
+      {currentUser && profile?.identityToken ? (
         <>
-          <motion.div
-            initial={{ scale: 0.6, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ type: "spring", stiffness: 240, damping: 22 }}
-            className="w-[112px] h-[112px] bg-white rounded-full flex items-center justify-center mb-8"
-            style={{ boxShadow: "0 0 60px rgba(0, 102, 204, 0.35)" }}
-          >
-            {status === "stamped" ? (
-              <motion.svg
-                initial={{ pathLength: 0, opacity: 0 }}
-                animate={{ pathLength: 1, opacity: 1 }}
-                transition={{ duration: 0.5, delay: 0.3 }}
-                width="44"
-                height="44"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#0066cc"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <motion.polyline
-                  points="20 6 9 17 4 12"
-                  initial={{ pathLength: 0 }}
-                  animate={{ pathLength: 1 }}
-                  transition={{ duration: 0.5, delay: 0.3 }}
-                />
-              </motion.svg>
-            ) : (
-              <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#0066cc" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 22C6.5 22 2 17.5 2 12S6.5 2 12 2s10 4.5 10 10-4.5 10-10 10z" />
-                <path d="M12 8v4l3 3" />
-              </svg>
-            )}
-          </motion.div>
-
-          <motion.h1
-            initial={{ y: 16, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            transition={{ delay: 0.25 }}
-            className="text-[28px] font-semibold tracking-[-0.374px] text-white text-center mb-3"
-          >
-            {status === "stamped" ? "Point awarded!" : "Connecting..."}
-          </motion.h1>
-
-          <motion.p
-            initial={{ y: 12, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            transition={{ delay: 0.4 }}
-            className="text-[17px] text-white/60 tracking-[-0.374px] text-center mb-8"
-          >
-            {status === "stamped"
-              ? "Your loyalty card has been stamped. Redirecting..."
-              : "Sign in to earn points on every visit."}
-          </motion.p>
-
-          {status === "guest" && (
-            <motion.button
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.6 }}
-              onClick={openLogin}
-              className="rounded-full bg-[#0066cc] text-white px-[22px] py-[11px] text-[17px] tracking-[-0.374px] active:scale-95 transition-transform"
-              data-testid="btn-nfc-signin"
-            >
-              Sign in to earn points
-            </motion.button>
-          )}
+          <p className="mt-8 text-center text-[14px] font-semibold">
+            Show this to staff to collect today’s stamp.
+          </p>
+          <div className="mt-3">
+            <IdentityCode token={profile.identityToken} name={currentUser.displayName ?? ""} />
+          </div>
         </>
+      ) : (
+        <div className="mt-6 rounded-[var(--radius)] border border-dashed border-rule-strong bg-surface-2 p-5 text-center">
+          <p className="text-[15px] font-semibold">Set up your card first</p>
+          <p className="mt-1.5 text-[14px] leading-[1.55] text-ink-2">
+            It takes one field. Then staff can scan you at the counter and the stamp is yours.
+          </p>
+          <Button onClick={openLogin} className="mt-4 w-full" data-testid="btn-nfc-signin">
+            Set up your card
+          </Button>
+        </div>
       )}
+
+      <div className="mt-8 flex flex-col gap-2">
+        <Link href={`/company/${merchant.id}`} className={buttonClass("secondary", "md")}>
+          {offers.length > 0 ? (
+            <>
+              <Ticket size={16} aria-hidden="true" />
+              See {offers.length} offer{offers.length === 1 ? "" : "s"}
+            </>
+          ) : (
+            "See this business"
+          )}
+        </Link>
+      </div>
     </div>
   );
 }
