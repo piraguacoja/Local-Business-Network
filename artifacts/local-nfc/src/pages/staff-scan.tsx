@@ -9,12 +9,19 @@ import {
   Keyboard,
   LogOut,
   ScanLine,
+  Undo2,
   UserX,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useStaffClaim } from "@/lib/data/staff";
 import { useMerchant } from "@/lib/data/hooks";
-import { scanCustomer, type ScanResult } from "@/lib/data/functions";
+import {
+  redeemReward,
+  scanCustomer,
+  voidStamp,
+  type RedeemResult,
+  type ScanResult,
+} from "@/lib/data/functions";
 import { parseIdentity, useQrScanner } from "@/lib/use-qr-scanner";
 import { brandFrom } from "@/lib/brand";
 import { Button, EmptyState, buttonClass, inputClass } from "@/components/app/kit";
@@ -29,6 +36,19 @@ import { cn } from "@/lib/utils";
    ========================================================================== */
 
 const RESULT_DWELL_MS = 3200;
+/** Mirrors STAFF_VOID_WINDOW_MINUTES in functions/src/rewards.ts. */
+const STAFF_UNDO_WINDOW_MS = 15 * 60_000;
+const RECENT_LIMIT = 5;
+
+interface RecentStamp {
+  eventId: string;
+  name: string;
+  stamps: number;
+  goal: number;
+  at: number;
+  state: "done" | "undoing" | "undone";
+  error?: string;
+}
 
 export default function StaffScan() {
   const { uid, currentUser, openLogin, isLoadingUser } = useAuth();
@@ -40,14 +60,39 @@ export default function StaffScan() {
   const [busy, setBusy] = useState(false);
   const [manual, setManual] = useState("");
   const [showManual, setShowManual] = useState(false);
+  const [redeemed, setRedeemed] = useState<RedeemResult | null>(null);
+  const [redeeming, setRedeeming] = useState(false);
+  const [rewardError, setRewardError] = useState<string | null>(null);
+  const [recent, setRecent] = useState<RecentStamp[]>([]);
   const dismissTimer = useRef<number | null>(null);
+  // The code behind the result on screen, and — once a reward is due — the id
+  // its confirmation is sent under. Reusing that id on a retry is what stops a
+  // flaky connection from spending the reward twice.
+  const lastToken = useRef<string | null>(null);
+  const redemptionId = useRef<string | null>(null);
 
   const submit = useCallback(
     async (token: string) => {
       setBusy(true);
       setError(null);
       try {
-        setResult(await scanCustomer(token, "web"));
+        const r = await scanCustomer(token, "web");
+        lastToken.current = token;
+        redemptionId.current = r.status === "REWARD_DUE" ? crypto.randomUUID() : null;
+        setResult(r);
+        if (r.status === "STAMPED" && r.eventId) {
+          const entry: RecentStamp = {
+            eventId: r.eventId,
+            name: r.customer?.name ?? "Guest",
+            stamps: r.stamps,
+            goal: r.goal,
+            at: Date.now(),
+            state: "done",
+          };
+          setRecent((list) =>
+            [entry, ...list.filter((x) => x.eventId !== entry.eventId)].slice(0, RECENT_LIMIT),
+          );
+        }
       } catch (err) {
         setError(
           (err as { message?: string }).message ??
@@ -78,19 +123,56 @@ export default function StaffScan() {
     dismissTimer.current = null;
     setResult(null);
     setError(null);
+    setRedeemed(null);
+    setRewardError(null);
     setManual("");
+    lastToken.current = null;
+    redemptionId.current = null;
     resume();
   }, [resume]);
 
   useEffect(() => {
-    if (!result && !error) return;
+    if (!result && !error && !redeemed) return;
     // A reward needs a decision, so it waits. Everything else clears itself.
     if (result?.status === "REWARD_DUE") return;
     dismissTimer.current = window.setTimeout(clear, RESULT_DWELL_MS);
     return () => {
       if (dismissTimer.current) window.clearTimeout(dismissTimer.current);
     };
-  }, [result, error, clear]);
+  }, [result, error, redeemed, clear]);
+
+  const confirmReward = useCallback(async () => {
+    if (!lastToken.current || !redemptionId.current) return;
+    setRedeeming(true);
+    setRewardError(null);
+    try {
+      const r = await redeemReward(lastToken.current, redemptionId.current);
+      setResult(null);
+      setRedeemed(r);
+    } catch (err) {
+      // Stay on the reward screen: the same id is safe to send again.
+      setRewardError(
+        (err as { message?: string }).message ?? "It did not go through. Try again.",
+      );
+    } finally {
+      setRedeeming(false);
+    }
+  }, []);
+
+  const undo = useCallback(async (eventId: string) => {
+    const patch = (p: Partial<RecentStamp>) =>
+      setRecent((list) => list.map((x) => (x.eventId === eventId ? { ...x, ...p } : x)));
+    patch({ state: "undoing", error: undefined });
+    try {
+      await voidStamp(eventId, "Undone at the till");
+      patch({ state: "undone" });
+    } catch (err) {
+      patch({
+        state: "done",
+        error: (err as { message?: string }).message ?? "Could not undo.",
+      });
+    }
+  }, []);
 
   if (isLoadingUser || claimLoading) {
     return (
@@ -202,12 +284,16 @@ export default function StaffScan() {
           </div>
         )}
 
-        {(result || error || busy) && (
+        {(result || error || busy || redeemed) && (
           <ResultOverlay
             result={result}
+            redeemed={redeemed}
             error={error}
             busy={busy}
             onDismiss={clear}
+            onConfirmReward={() => void confirmReward()}
+            redeeming={redeeming}
+            rewardError={rewardError}
           />
         )}
       </div>
@@ -275,7 +361,79 @@ export default function StaffScan() {
           </div>
         </form>
       )}
+
+      {recent.length > 0 && (
+        <RecentList recent={recent} isOwner={claim.role === "owner"} onUndo={undo} />
+      )}
     </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+
+function RecentList({
+  recent,
+  isOwner,
+  onUndo,
+}: {
+  recent: RecentStamp[];
+  isOwner: boolean;
+  onUndo: (eventId: string) => void;
+}) {
+  return (
+    <section className="mt-6" aria-labelledby="recent-heading">
+      <h2
+        id="recent-heading"
+        className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground"
+      >
+        Just stamped
+      </h2>
+      <ul className="mt-2 divide-y divide-rule card-surface">
+        {recent.map((r) => {
+          const canUndo = isOwner || Date.now() - r.at < STAFF_UNDO_WINDOW_MS;
+          return (
+            <li key={r.eventId} className="flex items-center gap-3 px-4 py-2.5">
+              <div className="min-w-0 flex-1">
+                <p
+                  className={cn(
+                    "truncate text-[14px] font-semibold",
+                    r.state === "undone" && "text-muted-foreground line-through",
+                  )}
+                >
+                  {r.name}
+                </p>
+                <p className="text-[12px] text-muted-foreground tnum">
+                  {r.state === "undone"
+                    ? "Stamp undone"
+                    : `${r.stamps} / ${r.goal} · ${new Date(r.at).toLocaleTimeString("en-GB", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}`}
+                </p>
+                {r.error && (
+                  <p role="alert" className="text-[12px] font-semibold text-destructive">
+                    {r.error}
+                  </p>
+                )}
+              </div>
+              {r.state !== "undone" && canUndo && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onUndo(r.eventId)}
+                  disabled={r.state === "undoing"}
+                  aria-label={`Undo stamp for ${r.name}`}
+                  data-testid="btn-undo-stamp"
+                >
+                  <Undo2 size={14} aria-hidden="true" />
+                  {r.state === "undoing" ? "Undoing…" : "Undo"}
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -283,14 +441,22 @@ export default function StaffScan() {
 
 function ResultOverlay({
   result,
+  redeemed,
   error,
   busy,
   onDismiss,
+  onConfirmReward,
+  redeeming,
+  rewardError,
 }: {
   result: ScanResult | null;
+  redeemed: RedeemResult | null;
   error: string | null;
   busy: boolean;
   onDismiss: () => void;
+  onConfirmReward: () => void;
+  redeeming: boolean;
+  rewardError: string | null;
 }) {
   if (busy) {
     return (
@@ -306,6 +472,37 @@ function ResultOverlay({
         <AlertTriangle size={38} aria-hidden="true" />
         <p className="mt-3 text-[19px] font-bold">Didn’t work</p>
         <p className="mt-1 max-w-[30ch] text-[14px] opacity-90">{error}</p>
+      </Shade>
+    );
+  }
+
+  if (redeemed) {
+    if (redeemed.status === "REDEEMED") {
+      return (
+        <Shade tone="good" onDismiss={onDismiss}>
+          <Gift size={42} aria-hidden="true" />
+          <p className="mt-2 text-[26px] font-extrabold leading-tight">Reward given</p>
+          <p className="mt-1 text-[16px] font-semibold">{redeemed.rewardText}</p>
+          <p className="mt-2 text-[14px] opacity-85">
+            {redeemed.customer?.name} · new card started
+          </p>
+          {redeemed.replayed && (
+            <p className="mt-2 text-[12px] opacity-75">Already confirmed — not given twice.</p>
+          )}
+        </Shade>
+      );
+    }
+    return (
+      <Shade tone="bad" onDismiss={onDismiss}>
+        <AlertTriangle size={38} aria-hidden="true" />
+        <p className="mt-3 text-[19px] font-bold">
+          {redeemed.status === "NOT_FOUND" ? "Card not recognised" : "Card isn’t full"}
+        </p>
+        {redeemed.status === "NOT_ELIGIBLE" && (
+          <p className="mt-1 text-[14px] opacity-90">
+            {redeemed.customer?.name} · {redeemed.stamps} of {redeemed.goal}
+          </p>
+        )}
       </Shade>
     );
   }
@@ -357,16 +554,31 @@ function ResultOverlay({
           {result.customer?.name} · card full at {result.goal}
         </p>
         <p className="mt-4 max-w-[32ch] text-[13px] opacity-90">
-          Give the item, then confirm. Confirmation lands in the next release —
-          for now, hand it over and tap done.
+          Hand it over first, then confirm. Confirming starts a new card.
         </p>
-        <button
-          onClick={onDismiss}
-          className={buttonClass("secondary", "md", "mt-4")}
-          data-testid="btn-reward-done"
-        >
-          Done
-        </button>
+        {rewardError && (
+          <p role="alert" className="mt-2 max-w-[32ch] text-[13px] font-semibold">
+            {rewardError}
+          </p>
+        )}
+        <div className="mt-4 flex gap-2">
+          <Button
+            onClick={onConfirmReward}
+            disabled={redeeming}
+            data-testid="btn-reward-confirm"
+          >
+            <Check size={16} aria-hidden="true" />
+            {redeeming ? "Confirming…" : rewardError ? "Try again" : "Reward given"}
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={onDismiss}
+            disabled={redeeming}
+            data-testid="btn-reward-later"
+          >
+            Not now
+          </Button>
+        </div>
       </Shade>
     );
   }

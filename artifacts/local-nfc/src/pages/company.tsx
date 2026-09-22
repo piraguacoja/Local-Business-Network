@@ -151,7 +151,12 @@ export default function CompanyPage() {
       <div className="mt-8 grid gap-8 lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-10">
         <aside>
           <SectionHeading title="Your card" />
-          <StampCard points={points} goal={merchant.stampGoal} companyName={merchant.name} />
+          <StampCard
+            points={points}
+            rewardsClaimed={card?.rewardsClaimed}
+            goal={merchant.stampGoal}
+            companyName={merchant.name}
+          />
           <p className="mt-3 text-[13px] text-muted-foreground">
             {merchant.stampGoal} stamps earns {merchant.rewardText}.
           </p>

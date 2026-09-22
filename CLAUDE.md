@@ -31,8 +31,9 @@ pnpm --filter @workspace/local-nfc run dev     # :3000
 # Prints each customer's full scan code, which you need constantly in dev.
 pnpm run inspect
 
-# Integration test for the scan function: stamp, replay, cooldown, full card,
-# unknown code, and a caller with no staff claim.
+# Integration test for every value-moving function: stamping (replay, cooldown,
+# full card, unknown code, no claim), redeeming (replay, card not full) and
+# undoing (cooldown handed back, repeat, colleague, spent stamp, other shop).
 pnpm --filter @workspace/scripts run test-scan
 
 # Dev-only grants
@@ -116,6 +117,19 @@ failed exactly this way during P1.
   document id. The replay check runs *before* the cooldown check, so retrying a
   successful scan returns the original success rather than a confusing refusal.
 - `setStaffRole` — owner claim required. Sets the custom claim and the roster row.
+- `redeemReward` — the second beat of a reward. A scan that finds a full card
+  only *reports* `REWARD_DUE`; nothing is spent until staff hand the item over
+  and confirm. Takes the customer's **code, not their uid**, so a reward can only
+  be spent for someone standing at the till. Idempotent on a client-supplied
+  `redemptionId`; the till reuses the same id on a retry. The `redemptions` row
+  snapshots `rewardText` and `goal`, because the shop may change its terms later.
+- `voidStamp` — undoes a mistaken stamp by its event id (the `scanId`). Staff:
+  their own stamps, for 15 minutes. Owners: any of the shop's. Refuses a stamp
+  already spent on a reward. The event is marked `voidedAt`, never deleted. Each
+  stamp event stores `prevStampAt`, so voiding the latest stamp hands the
+  cooldown back without querying the ledger.
+
+A card's only status is `rewardsClaimed`. There are no tiers.
 
 ## Rules you must not break
 
@@ -130,6 +144,15 @@ failed exactly this way during P1.
 - **Verify data with `pnpm run inspect`, not `curl`.** The emulator's REST API
   enforces rules, so curling `customers` or `identityIndex` returns an empty
   body — which reads exactly like an empty collection and is not one.
+
+## Driving the app headlessly
+
+For CDP-driven checks, launch Chrome with a **fresh `--user-data-dir` per run**.
+Never clear site storage under an open page: Chrome queues the IndexedDB delete
+behind the open connection, and every later open of
+`firestore/[DEFAULT]/demo-localnfc/main` waits on it forever. The app then sits
+on its loading state with no network traffic and no error, which looks exactly
+like an app bug and is not one.
 
 ## Auth model
 

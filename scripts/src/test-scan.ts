@@ -2,11 +2,14 @@ import { getAuth } from 'firebase-admin/auth';
 import { FieldValue } from 'firebase-admin/firestore';
 import { connect, report } from './admin-app.js';
 
-/* Integration test for scanCustomer against the emulator. Exercises the four
-   outcomes that matter: a stamp, a replayed scan, the cooldown, and a full
-   card. Run after `seed`. */
+/* Integration test for the value-moving functions against the emulator:
+   scanCustomer (stamp, replay, cooldown, full card, unknown code, no claim),
+   redeemReward (spend, replay, not full) and voidStamp (undo, cooldown handed
+   back, repeat, a colleague's stamp, a spent stamp, another shop). Run after
+   `seed`. */
 
-const FN = 'http://127.0.0.1:5101/demo-localnfc/europe-west1/scanCustomer';
+const FN_BASE = 'http://127.0.0.1:5101/demo-localnfc/europe-west1';
+const FN = `${FN_BASE}/scanCustomer`;
 const AUTH = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1';
 const MERCHANT = 'cafe-nero';
 
@@ -20,18 +23,35 @@ const check = (label: string, got: unknown, want: unknown) => {
   console.log(`  ${ok ? '✓' : '✗'} ${label}${ok ? '' : `  got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`);
 };
 
-// --- a staff member, with the claim the function requires --------------------
-const staffEmail = `till-${Date.now()}@example.com`;
-const staff = await getAuth(app).createUser({ email: staffEmail, password: 'test-password' });
-await getAuth(app).setCustomUserClaims(staff.uid, { merchantId: MERCHANT, role: 'owner' });
+// --- signed-in callers, each with whatever claim the test needs ---------------
+const signIn = async (claims: Record<string, string> | null) => {
+  const user = await getAuth(app).createUser({
+    email: `t-${crypto.randomUUID().slice(0, 8)}@example.com`,
+  });
+  if (claims) await getAuth(app).setCustomUserClaims(user.uid, claims);
+  const custom = await getAuth(app).createCustomToken(user.uid);
+  const res = await fetch(`${AUTH}/accounts:signInWithCustomToken?key=demo`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token: custom, returnSecureToken: true }),
+  });
+  return ((await res.json()) as { idToken: string }).idToken;
+};
 
-const custom = await getAuth(app).createCustomToken(staff.uid);
-const exchanged = await fetch(`${AUTH}/accounts:signInWithCustomToken?key=demo`, {
-  method: 'POST',
-  headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ token: custom, returnSecureToken: true }),
-});
-const { idToken } = (await exchanged.json()) as { idToken: string };
+/** Calls a function; returns { result } or { error } without throwing. */
+const call = async (name: string, data: unknown, token: string) => {
+  const res = await fetch(`${FN_BASE}/${name}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify({ data }),
+  });
+  return (await res.json()) as {
+    result?: Record<string, unknown>;
+    error?: { status?: string; message?: string };
+  };
+};
+
+const idToken = await signIn({ merchantId: MERCHANT, role: 'owner' });
 
 // --- a customer with a code -------------------------------------------------
 const customerUid = `test-customer-${Date.now()}`;
@@ -116,6 +136,62 @@ const refused = await fetch(FN, {
 });
 const refusedBody = (await refused.json()) as { error?: { status?: string } };
 check('rejected', refusedBody.error?.status, 'PERMISSION_DENIED');
+
+const cardRef = db.collection('customers').doc(customerUid).collection('cards').doc(MERCHANT);
+const redeem = (redemptionId: string, token = idToken) =>
+  call('redeemReward', { identityToken, redemptionId }, token);
+const voidIt = (eventId: string, token = idToken) => call('voidStamp', { eventId }, token);
+
+console.log('\n7. redeeming a full card (still 10/10 from test 4)');
+const redemptionId = crypto.randomUUID();
+const spent = (await redeem(redemptionId)).result!;
+check('status', spent.status, 'REDEEMED');
+check('card reset', spent.stamps, 0);
+check('rewards claimed', spent.rewardsClaimed, 1);
+const ledger = await db.collection('redemptions').doc(redemptionId).get();
+check('redemption recorded with its terms', ledger.data()?.rewardText, 'a free coffee');
+
+console.log('\n8. the same confirmation sent twice');
+const again = (await redeem(redemptionId)).result!;
+check('flagged as replay', again.replayed, true);
+check('not spent twice', again.rewardsClaimed, 1);
+
+console.log('\n9. redeeming a card that is not full');
+const early = (await redeem(crypto.randomUUID())).result!;
+check('status', early.status, 'NOT_ELIGIBLE');
+
+console.log('\n10. undoing a stamp hands the cooldown back');
+await cardRef.set({ lastStampAt: null }, { merge: true });
+const mistake = (await call('scanCustomer',
+  { identityToken, scanId: crypto.randomUUID() }, idToken)).result!;
+check('stamped', mistake.status, 'STAMPED');
+check('returns its event id', typeof mistake.eventId, 'string');
+const undone = (await voidIt(String(mistake.eventId))).result!;
+check('card back to 0', undone.stamps, 0);
+const rescan = (await call('scanCustomer',
+  { identityToken, scanId: crypto.randomUUID() }, idToken)).result!;
+check('can be stamped again at once', rescan.status, 'STAMPED');
+
+console.log('\n11. undoing the same stamp twice');
+const twice = (await voidIt(String(mistake.eventId))).result!;
+check('reported, not repeated', twice.alreadyVoided, true);
+check('count unchanged', twice.stamps, 1);
+
+console.log("\n12. staff cannot undo a colleague's stamp");
+const colleague = await signIn({ merchantId: MERCHANT, role: 'staff' });
+const colleagueTry = await voidIt(String(rescan.eventId), colleague);
+check('refused', colleagueTry.error?.status, 'PERMISSION_DENIED');
+
+console.log('\n13. another shop cannot see this shop\'s stamps');
+const rival = await signIn({ merchantId: 'sharp-barber', role: 'owner' });
+const rivalTry = await voidIt(String(rescan.eventId), rival);
+check('looks like it does not exist', rivalTry.error?.status, 'NOT_FOUND');
+
+console.log('\n14. a stamp already spent on a reward cannot be undone');
+await cardRef.set({ stamps: 10 }, { merge: true });
+await redeem(crypto.randomUUID());
+const spentVoid = await voidIt(String(rescan.eventId));
+check('refused', spentVoid.error?.status, 'FAILED_PRECONDITION');
 
 console.log(`\n${failures === 0 ? '✓ all checks passed' : `✗ ${failures} check(s) failed`}`);
 process.exit(failures === 0 ? 0 : 1);

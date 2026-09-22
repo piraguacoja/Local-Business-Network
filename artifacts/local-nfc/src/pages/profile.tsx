@@ -131,6 +131,7 @@ export default function Profile() {
                 >
                   <StampCard
                     points={card.stamps}
+                    rewardsClaimed={card.rewardsClaimed}
                     goal={merchant?.stampGoal ?? 10}
                     companyName={merchant?.name ?? "Unknown business"}
                     compact

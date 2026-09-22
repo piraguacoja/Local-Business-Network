@@ -5,12 +5,6 @@ import { Chip } from "./kit";
 
 export const STAMP_GOAL = 10;
 
-export function tierFor(points: number): "Member" | "Silver" | "Gold" {
-  if (points >= 10) return "Gold";
-  if (points >= 5) return "Silver";
-  return "Member";
-}
-
 /* =============================================================================
    The stamp card.
    This product replaces a paper card that takes one ink stamp per visit, so
@@ -27,6 +21,8 @@ interface StampCardProps {
   compact?: boolean;
   /** Fires the stamp animation on the most recently earned slot. */
   celebrate?: boolean;
+  /** Rewards already claimed on this card — the only "status" a stamp card has. */
+  rewardsClaimed?: number;
   className?: string;
 }
 
@@ -36,6 +32,7 @@ export function StampCard({
   companyName,
   compact = false,
   celebrate = false,
+  rewardsClaimed = 0,
   className,
 }: StampCardProps) {
   const earned = Math.min(points, goal);
@@ -60,15 +57,15 @@ export function StampCard({
             {companyName ?? "Your visits"}
           </p>
         </div>
-        <Chip tone={complete ? "earned" : "neutral"}>
-          {complete ? (
-            <>
-              <Gift size={12} aria-hidden="true" /> Reward ready
-            </>
-          ) : (
-            tierFor(points)
-          )}
-        </Chip>
+        {complete ? (
+          <Chip tone="earned">
+            <Gift size={12} aria-hidden="true" /> Reward ready
+          </Chip>
+        ) : rewardsClaimed > 0 ? (
+          <Chip tone="neutral">
+            {rewardsClaimed} reward{rewardsClaimed === 1 ? "" : "s"} earned
+          </Chip>
+        ) : null}
       </div>
 
       {/* Tear line — the perforation on the paper card. */}

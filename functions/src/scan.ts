@@ -30,6 +30,8 @@ export interface ScanResult {
   nextEligibleAt?: string;
   /** True when this exact scan was already processed — a double-tap, not a bug. */
   replayed?: boolean;
+  /** Set on STAMPED: the ledger event, which voidStamp takes to undo it. */
+  eventId?: string;
 }
 
 interface ScanRequest {
@@ -134,6 +136,9 @@ export const scanCustomer = onCall<ScanRequest, Promise<ScanResult>>(
         staffUid: staff.uid,
         terminal: request.data?.terminal ?? null,
         at,
+        // What lastStampAt was before this stamp, so voiding it can hand the
+        // cooldown back without querying the ledger.
+        prevStampAt: lastStampAt,
         idempotencyKey: scanId,
       });
 
@@ -164,6 +169,7 @@ export const scanCustomer = onCall<ScanRequest, Promise<ScanResult>>(
         ? { nextEligibleAt: outcome.nextEligibleAt.toISOString() }
         : {}),
       ...('replayed' in outcome && outcome.replayed ? { replayed: true } : {}),
+      ...(outcome.status === 'STAMPED' ? { eventId: scanId } : {}),
     };
   },
 );

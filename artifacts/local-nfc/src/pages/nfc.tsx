@@ -81,6 +81,7 @@ export default function NfcLanding() {
       <div className="mt-8">
         <StampCard
           points={card?.stamps ?? 0}
+          rewardsClaimed={card?.rewardsClaimed}
           goal={merchant.stampGoal}
           companyName={merchant.name}
         />
