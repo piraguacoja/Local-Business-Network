@@ -123,6 +123,8 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(
                ['merchantId', 'status', 'askedAt', 'snoozeUntil'])
           && request.resource.data.merchantId == merchantId
+          // 'invited' is written by the shop (requestReview / askRegulars),
+          // never by the customer's own client.
           && request.resource.data.status in ['asked', 'tapped', 'later', 'never'];
       }
     }

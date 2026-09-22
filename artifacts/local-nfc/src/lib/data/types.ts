@@ -63,7 +63,8 @@ export function reviewUrl(merchant: Pick<Merchant, 'googlePlaceId'>): string {
  */
 export interface ReviewAsk {
   merchantId: string;
-  status: 'asked' | 'tapped' | 'later' | 'never';
+  /** 'invited' — queued by the shop (till or "ask my regulars"), not yet seen. */
+  status: 'invited' | 'asked' | 'tapped' | 'later' | 'never';
   askedAt: string | null;
   snoozeUntil: string | null;
 }

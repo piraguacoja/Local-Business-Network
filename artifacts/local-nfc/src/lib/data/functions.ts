@@ -143,6 +143,8 @@ export interface DashboardResult {
     staff: string | null;
     voided?: boolean;
   }[];
+  /** Invitations shown and opened. Never "reviews written" — Google doesn't say. */
+  reviews: { configured: boolean; asked: number; tapped: number; declined: number };
   network: {
     cameFrom: { merchantId: string; name: string; customers: number }[];
     wentOn: { merchantId: string; name: string; customers: number }[];
@@ -201,4 +203,38 @@ const rotateFn = httpsCallable<Record<string, never>, { identityToken: string }>
  */
 export async function rotateIdentityCode() {
   return (await rotateFn({})).data;
+}
+
+export type RequestReviewStatus =
+  | 'QUEUED'
+  | 'ALREADY_ASKED'
+  | 'DECLINED'
+  | 'NOT_FOUND'
+  | 'NO_PLACE_ID';
+
+const requestReviewFn = httpsCallable<{ identityToken: string }, { status: RequestReviewStatus }>(
+  functions,
+  'requestReview',
+);
+
+/** Staff ask the customer in front of them. The invitation appears in *their* app. */
+export async function requestReview(identityToken: string) {
+  return (await requestReviewFn({ identityToken })).data;
+}
+
+export interface AskRegularsResult {
+  queued: number;
+  skipped: number;
+  regulars: number;
+  nextRunAt: string;
+}
+
+const askRegularsFn = httpsCallable<Record<string, never>, AskRegularsResult>(
+  functions,
+  'askRegulars',
+);
+
+/** Owner queues an invitation for everyone who keeps coming back. Once a week. */
+export async function askRegulars() {
+  return (await askRegularsFn({})).data;
 }

@@ -6,6 +6,7 @@ import {
   Gift,
   RefreshCw,
   Stamp,
+  Star,
   UserMinus,
   UserPlus,
   Users,
@@ -13,6 +14,7 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { useStaffClaim } from "@/lib/data/staff";
 import {
+  askRegulars,
   merchantDashboard,
   removeStaff,
   setStaffRole,
@@ -207,6 +209,44 @@ export default function Dashboard() {
                   ))}
                 </ul>
               )}
+            </section>
+
+            {/* ---------------------------------------------------- reviews */}
+            <section>
+              <SectionHeading title="Google reviews" />
+              <div className="card-surface p-4">
+                {!data.reviews.configured ? (
+                  <p className="text-[14px] leading-[1.55] text-ink-2">
+                    Add your Google Place ID and customers who come back are invited to review you —
+                    never in exchange for anything, which is what keeps the reviews, and your
+                    listing, safe. Ask the network operator to add it.
+                  </p>
+                ) : (
+                  <>
+                    <p className="text-[14px] leading-[1.55] text-ink-2">
+                      <strong className="text-foreground tnum">{data.reviews.tapped}</strong> of{" "}
+                      <strong className="text-foreground tnum">{data.reviews.asked}</strong> invited
+                      customers opened your review page.
+                    </p>
+                    <div className="mt-3 h-2 rounded-full bg-surface-2" aria-hidden="true">
+                      <div
+                        className="h-full rounded-full bg-primary"
+                        style={{
+                          width: `${data.reviews.asked ? (data.reviews.tapped / data.reviews.asked) * 100 : 0}%`,
+                        }}
+                      />
+                    </div>
+                    <p className="mt-3 text-[13px] text-muted-foreground">
+                      Asked after a second visit, a reward, or when your staff ask at the till —
+                      once each, never in exchange for anything. Whether a review was written is
+                      between the customer and Google.
+                      {data.reviews.declined > 0 &&
+                        ` ${data.reviews.declined} asked not to be invited again.`}
+                    </p>
+                    <AskRegulars />
+                  </>
+                )}
+              </div>
             </section>
 
             {/* ---------------------------------------------------- network */}
@@ -496,6 +536,83 @@ function Skeleton({ inline = false }: { inline?: boolean }) {
       <div className="h-40 rounded-[var(--radius)] bg-surface-2" />
       <div className="mt-6 h-56 rounded-[var(--radius)] bg-surface-2" />
       <span className="sr-only">Loading the dashboard…</span>
+    </div>
+  );
+}
+
+/** Owner-initiated invitations, once a week, to everyone who keeps coming back. */
+function AskRegulars() {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    try {
+      const r = await askRegulars();
+      setResult(
+        r.queued === 0
+          ? `Nothing to send — all ${r.regulars} regulars have been asked recently, went already, or opted out.`
+          : `Queued for ${r.queued} regular${r.queued === 1 ? "" : "s"}. They'll see it next time they open LocalNFC.` +
+              (r.skipped > 0 ? ` ${r.skipped} skipped: asked recently, or opted out.` : ""),
+      );
+    } catch (err) {
+      setError((err as { message?: string }).message ?? "That didn't send. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-4 border-t border-rule pt-4">
+      <AlertDialog>
+        <AlertDialogTrigger asChild>
+          <Button variant="secondary" size="sm" disabled={busy} data-testid="btn-ask-regulars">
+            <Star size={14} aria-hidden="true" />
+            {busy ? "Sending…" : "Ask my regulars"}
+          </Button>
+        </AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogHeader className="text-left">
+            <AlertDialogTitle>Ask your regulars for a review?</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 text-left text-[14px] leading-[1.55]">
+                <p>
+                  Everyone with three or more stamps here gets one invitation, in their own app,
+                  the next time they open it. Up to 50 at a time.
+                </p>
+                <p>
+                  Nothing is offered in exchange, and nobody who has already been asked recently —
+                  or asked not to be — is asked again.
+                </p>
+                <p className="text-muted-foreground">
+                  Once a week at most: reviews that arrive in a burst look fake to Google and get
+                  filtered out.
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <Button onClick={() => void run()} disabled={busy} data-testid="btn-ask-regulars-confirm">
+              Send the invitations
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {result && (
+        <p role="status" className="mt-2 text-[13px] font-semibold text-primary">
+          {result}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 text-[13px] font-semibold text-destructive">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

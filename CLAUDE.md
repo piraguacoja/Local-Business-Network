@@ -244,9 +244,20 @@ Three rules, and they are not style preferences:
   not tell us whether one was, `reviewAsks` records only that the invitation
   was shown and whether it was opened, and the dashboard says exactly that.
 
+Shops can also ask directly:
+
+- `requestReview` (staff claim) — from the till, for the customer just served.
+  Staff judgement beats a visit count, so this invites on a first visit too.
+- `askRegulars` (owner claim) — everyone with 3+ stamps there, up to 50 a run,
+  once a week. The cap and the cooldown are the point: reviews arriving in a
+  burst look fake to Google and get filtered out.
+
+Both write `status: 'invited'`, which the customer's app treats as "show this
+now". Neither can override a `never`, and neither re-asks inside 90 days.
+
 `customers/{uid}/reviewAsks/{merchantId}` is client-written (it carries no
-value) and rule-limited to the four statuses. "Not now" snoozes 90 days;
-"tapped" and "never" end it for good.
+value) and rule-limited to the four customer-set statuses — `invited` is
+server-only. "Not now" snoozes 90 days; "tapped" and "never" end it for good.
 
 ## Rules you must not break
 

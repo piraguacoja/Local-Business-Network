@@ -11,6 +11,7 @@ import {
   LogOut,
   QrCode,
   ScanLine,
+  Star,
   Undo2,
   UserX,
 } from "lucide-react";
@@ -19,6 +20,7 @@ import { useStaffClaim } from "@/lib/data/staff";
 import { useMerchant } from "@/lib/data/hooks";
 import {
   redeemReward,
+  requestReview,
   scanCustomer,
   voidStamp,
   type RedeemResult,
@@ -45,12 +47,15 @@ const RECENT_LIMIT = 5;
 
 interface RecentStamp {
   eventId: string;
+  /** Kept in memory only, so a review can be asked for after the fact. */
+  token: string;
   name: string;
   stamps: number;
   goal: number;
   at: number;
   state: "done" | "undoing" | "undone";
   error?: string;
+  review?: "asking" | "queued" | "already" | "declined" | "no-place-id" | "failed";
 }
 
 export default function StaffScan() {
@@ -86,6 +91,7 @@ export default function StaffScan() {
         if (r.status === "STAMPED" && r.eventId) {
           const entry: RecentStamp = {
             eventId: r.eventId,
+            token,
             name: r.customer?.name ?? "Guest",
             stamps: r.stamps,
             goal: r.goal,
@@ -159,6 +165,28 @@ export default function StaffScan() {
       );
     } finally {
       setRedeeming(false);
+    }
+  }, []);
+
+  // Staff judgement beats any visit count: they just served this person.
+  // The invitation lands in the customer's own app, never on this screen.
+  const askForReview = useCallback(async (eventId: string, token: string) => {
+    const patch = (review: RecentStamp["review"]) =>
+      setRecent((list) => list.map((x) => (x.eventId === eventId ? { ...x, review } : x)));
+    patch("asking");
+    try {
+      const { status } = await requestReview(token);
+      patch(
+        status === "QUEUED"
+          ? "queued"
+          : status === "DECLINED"
+            ? "declined"
+            : status === "NO_PLACE_ID"
+              ? "no-place-id"
+              : "already",
+      );
+    } catch {
+      patch("failed");
     }
   }, []);
 
@@ -389,7 +417,12 @@ export default function StaffScan() {
       )}
 
       {recent.length > 0 && (
-        <RecentList recent={recent} isOwner={claim.role === "owner"} onUndo={undo} />
+        <RecentList
+          recent={recent}
+          isOwner={claim.role === "owner"}
+          onUndo={undo}
+          onAskReview={askForReview}
+        />
       )}
     </div>
   );
@@ -397,14 +430,25 @@ export default function StaffScan() {
 
 /* -------------------------------------------------------------------------- */
 
+const REVIEW_NOTE: Record<NonNullable<RecentStamp["review"]>, string> = {
+  asking: "Asking…",
+  queued: "They’ll see it in their app",
+  already: "Asked recently — not again yet",
+  declined: "They’ve asked not to be",
+  "no-place-id": "Add a Google Place ID first",
+  failed: "Didn’t send. Try again.",
+};
+
 function RecentList({
   recent,
   isOwner,
   onUndo,
+  onAskReview,
 }: {
   recent: RecentStamp[];
   isOwner: boolean;
   onUndo: (eventId: string) => void;
+  onAskReview: (eventId: string, token: string) => void;
 }) {
   return (
     <section className="mt-6" aria-labelledby="recent-heading">
@@ -441,7 +485,31 @@ function RecentList({
                     {r.error}
                   </p>
                 )}
+                {r.review && (
+                  <p
+                    className={cn(
+                      "text-[12px] font-semibold",
+                      r.review === "queued" ? "text-primary" : "text-muted-foreground",
+                    )}
+                    data-testid="review-note"
+                  >
+                    {REVIEW_NOTE[r.review]}
+                  </p>
+                )}
               </div>
+
+              {r.state === "done" && !r.review && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onAskReview(r.eventId, r.token)}
+                  aria-label={`Ask ${r.name} for a Google review`}
+                  data-testid="btn-ask-review"
+                >
+                  <Star size={14} aria-hidden="true" />
+                  Review
+                </Button>
+              )}
               {r.state !== "undone" && canUndo && (
                 <Button
                   variant="ghost"

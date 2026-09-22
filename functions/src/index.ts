@@ -7,3 +7,4 @@ export { joinMerchant } from './join.js';
 export { merchantDashboard } from './dashboard.js';
 export { exportMyData, deleteMyAccount } from './gdpr.js';
 export { rotateIdentityCode } from './identity.js';
+export { requestReview, askRegulars } from './reviews.js';

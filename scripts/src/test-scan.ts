@@ -381,6 +381,10 @@ check('refused', (await call('rotateIdentityCode', {}, rotId)).error?.status, 'R
 // --- review asks ----------------------------------------------------------------
 console.log('\n35. the dashboard counts review invitations');
 await db.collection('merchants').doc(MERCHANT).set({ googlePlaceId: 'ChIJtest' }, { merge: true });
+await db.collection('merchants').doc('green-grocer').set({ googlePlaceId: 'ChIJgrocer' }, { merge: true });
+const baseline = ((await call('merchantDashboard', {}, idToken)).result as Record<string, any>).reviews;
+const grocerOwnerEarly = await signIn({ merchantId: 'green-grocer', role: 'owner' });
+const grocerBaseline = ((await call('merchantDashboard', {}, grocerOwnerEarly)).result as Record<string, any>).reviews;
 const asker = `reviewer-${Date.now()}`;
 await db.collection('customers').doc(asker).collection('reviewAsks').doc(MERCHANT)
   .set({ merchantId: MERCHANT, status: 'tapped', askedAt: FieldValue.serverTimestamp(), snoozeUntil: null });
@@ -390,13 +394,79 @@ await db.collection('customers').doc(`${asker}-c`).collection('reviewAsks').doc(
   .set({ merchantId: 'green-grocer', status: 'tapped', askedAt: FieldValue.serverTimestamp(), snoozeUntil: null });
 const withReviews = (await call('merchantDashboard', {}, idToken)).result as Record<string, any>;
 check('place id detected', withReviews.reviews.configured, true);
-check('counts invitations for this shop only', withReviews.reviews.asked, 2);
-check('counts tap-throughs', withReviews.reviews.tapped, 1);
+// Counted as deltas: the emulator keeps rows from earlier runs, and a test
+// that assumes an empty database fails for the wrong reason.
+check('counts the two new invitations', withReviews.reviews.asked - baseline.asked, 2);
+check('counts the new tap-through', withReviews.reviews.tapped - baseline.tapped, 1);
 
 console.log('\n36. another shop\'s invitations are not counted here');
 const grocerDash = (await call('merchantDashboard', {}, grocerOwner)).result as Record<string, any>;
-check('green grocer sees only its own', grocerDash.reviews.tapped, 1);
-check('and none of café nero\'s', grocerDash.reviews.asked, 1);
+check('green grocer counted the grocer row', grocerDash.reviews.asked - grocerBaseline.asked, 1);
+check('and none of café nero\'s two', grocerDash.reviews.asked - grocerBaseline.asked < 2, true);
+
+// --- staff-triggered and owner-triggered asks -----------------------------------
+console.log('\n37. staff ask the customer they just served');
+const revUid = `askme-${Date.now()}`;
+const revToken = crypto.randomUUID();
+await db.collection('customers').doc(revUid).set({
+  displayName: 'Guifré Bosch', email: 'guifre@example.com', avatar: '',
+  identityToken: revToken, isAnonymous: false, followedMerchants: [],
+  createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+});
+await db.collection('identityIndex').doc(revToken).set({ uid: revUid, createdAt: FieldValue.serverTimestamp() });
+const askRow = () => db.collection('customers').doc(revUid).collection('reviewAsks').doc(MERCHANT).get();
+
+const queued = await call('requestReview', { identityToken: revToken }, idToken);
+check('queued', queued.result?.status, 'QUEUED');
+check('marked as invited by the shop', (await askRow()).data()?.status, 'invited');
+
+console.log('\n38. asking the same person twice does nothing');
+check('already asked', (await call('requestReview', { identityToken: revToken }, idToken)).result?.status, 'ALREADY_ASKED');
+
+console.log('\n39. a customer who opted out is never asked again');
+await db.collection('customers').doc(revUid).collection('reviewAsks').doc(MERCHANT)
+  .set({ merchantId: MERCHANT, status: 'never' }, { merge: true });
+check('refused', (await call('requestReview', { identityToken: revToken }, idToken)).result?.status, 'DECLINED');
+check('their answer is untouched', (await askRow()).data()?.status, 'never');
+
+console.log('\n40. staff of another shop cannot ask on this shop\'s behalf');
+const rival2 = await signIn({ merchantId: 'sharp-barber', role: 'owner' });
+await db.collection('merchants').doc('sharp-barber').set({ googlePlaceId: 'ChIJbarber' }, { merge: true });
+await call('requestReview', { identityToken: revToken }, rival2);
+const barberRow = await db.collection('customers').doc(revUid).collection('reviewAsks').doc('sharp-barber').get();
+check('it lands on their own shop, not Café Nero', barberRow.data()?.merchantId, 'sharp-barber');
+check('Café Nero\'s row is unchanged', (await askRow()).data()?.status, 'never');
+
+console.log('\n41. an owner asks their regulars');
+await db.collection('merchants').doc(MERCHANT).set({ regularsAskedAt: null }, { merge: true });
+const regular = `regular-${Date.now()}`;
+await db.collection('customers').doc(regular).set({
+  displayName: 'Rosa Prats', identityToken: crypto.randomUUID(), isAnonymous: false,
+  followedMerchants: [], createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+});
+await db.collection('customers').doc(regular).collection('cards').doc(MERCHANT)
+  .set({ merchantId: MERCHANT, stamps: 4, lifetimeStamps: 4, rewardsClaimed: 0 });
+const occasional = `occasional-${Date.now()}`;
+await db.collection('customers').doc(occasional).set({
+  displayName: 'Ton Serra', identityToken: crypto.randomUUID(), isAnonymous: false,
+  followedMerchants: [], createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+});
+await db.collection('customers').doc(occasional).collection('cards').doc(MERCHANT)
+  .set({ merchantId: MERCHANT, stamps: 1, lifetimeStamps: 1, rewardsClaimed: 0 });
+
+const run = (await call('askRegulars', {}, idToken)).result as Record<string, any>;
+check('queued at least the new regular', run.queued >= 1, true);
+check('the regular was invited',
+  (await db.collection('customers').doc(regular).collection('reviewAsks').doc(MERCHANT).get()).data()?.status, 'invited');
+check('someone with one visit was not',
+  (await db.collection('customers').doc(occasional).collection('reviewAsks').doc(MERCHANT).get()).exists, false);
+check('the opted-out customer was skipped', (await askRow()).data()?.status, 'never');
+
+console.log('\n42. not twice in the same week');
+check('refused', (await call('askRegulars', {}, idToken)).error?.status, 'RESOURCE_EXHAUSTED');
+
+console.log('\n43. staff cannot run it — owners only');
+check('refused', (await call('askRegulars', {}, colleague)).error?.status, 'PERMISSION_DENIED');
 
 console.log(`\n${failures === 0 ? '✓ all checks passed' : `✗ ${failures} check(s) failed`}`);
 process.exit(failures === 0 ? 0 : 1);

@@ -21,13 +21,17 @@ import { Button } from "./kit";
 /** Long enough to feel like an answer was heard, short enough to ask again. */
 const SNOOZE_DAYS = 90;
 
-export type AskReason = "returned" | "rewarded";
+export type AskReason = "returned" | "rewarded" | "invited";
 
 /**
  * Why this customer should be asked about this shop, or null for "don't".
  *
  * A second stamp means they came back of their own accord — the same signal a
  * review is a proxy for, and it arrives ten times more often than a full card.
+ *
+ * "invited" outranks everything except a refusal: the shop asked for this
+ * customer specifically, either at the till or through "ask my regulars", and
+ * a member of staff who just served someone knows more than a visit count.
  */
 export function askReason(
   merchant: Merchant | undefined,
@@ -36,6 +40,7 @@ export function askReason(
 ): AskReason | null {
   if (!merchant?.googlePlaceId || !card) return null;
   if (ask?.status === "tapped" || ask?.status === "never") return null;
+  if (ask?.status === "invited") return "invited";
   if (ask?.snoozeUntil && new Date(ask.snoozeUntil).getTime() > Date.now()) return null;
 
   if (card.rewardsClaimed > 0) return "rewarded";
@@ -120,12 +125,16 @@ export function ReviewAskCard({
           <h2 id="review-ask-heading" className="text-[15px] font-semibold leading-snug">
             {reason === "rewarded"
               ? `Enjoying ${merchant.rewardText}?`
-              : `You’ve been back to ${merchant.name}`}
+              : reason === "invited"
+                ? `${merchant.name} would love a review`
+                : `You’ve been back to ${merchant.name}`}
           </h2>
           <p className="mt-1 text-[14px] leading-[1.5] text-ink-2">
             {reason === "rewarded"
               ? `A word on Google helps ${merchant.name} more than you'd think — it's how the next customer finds them.`
-              : "A review on Google is how the next customer finds a place like this. It takes a minute."}
+              : reason === "invited"
+                ? "They asked if you'd say a word on Google. Only if you feel like it — nothing changes either way."
+                : "A review on Google is how the next customer finds a place like this. It takes a minute."}
           </p>
         </div>
       </div>
