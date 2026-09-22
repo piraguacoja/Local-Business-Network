@@ -56,6 +56,7 @@ for (let i = 0; i < count; i += 1) {
     tx.set(
       cardRef,
       {
+        merchantId,
         stamps,
         lifetimeStamps: lifetime,
         rewardsClaimed: card.data()?.rewardsClaimed ?? 0,

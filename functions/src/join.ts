@@ -84,6 +84,7 @@ export const joinMerchant = onCall<JoinRequest, Promise<JoinResult>>(async (requ
     if (card.exists) return { merchant, newCard: false, newToNetwork: false };
 
     tx.set(cardRef, {
+      merchantId,
       stamps: 0,
       lifetimeStamps: 0,
       rewardsClaimed: 0,

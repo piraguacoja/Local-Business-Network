@@ -145,6 +145,9 @@ export const scanCustomer = onCall<ScanRequest, Promise<ScanResult>>(
       tx.set(
         cardRef,
         {
+          // Denormalised so a merchant's cards can be counted with one
+          // collection-group query (the doc id alone is not queryable).
+          merchantId: staff.merchantId,
           stamps: stamps + 1,
           lifetimeStamps: Number(card.data()?.lifetimeStamps ?? 0) + 1,
           rewardsClaimed: Number(card.data()?.rewardsClaimed ?? 0),

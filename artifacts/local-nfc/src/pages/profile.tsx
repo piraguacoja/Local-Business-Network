@@ -13,6 +13,7 @@ import { StampCard } from "@/components/app/stamp-card";
 import { brandFrom } from "@/lib/brand";
 import { IdentityCode } from "@/components/app/identity-code";
 import { initialsOf } from "@/components/layout/navbar";
+import { YourData } from "@/components/app/your-data";
 
 export default function Profile() {
   const { uid, profile, currentUser, isLoadingUser, openLogin, logout } = useAuth();
@@ -178,6 +179,8 @@ export default function Profile() {
           </ul>
         )}
       </section>
+
+      <YourData name={currentUser.displayName ?? "your"} />
     </div>
   );
 }

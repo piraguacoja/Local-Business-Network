@@ -16,6 +16,7 @@ import Profile from "@/pages/profile";
 import Admin from "@/pages/admin";
 import StaffScan from "@/pages/staff-scan";
 import Poster from "@/pages/poster";
+import Dashboard from "@/pages/dashboard";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -31,6 +32,7 @@ function Router() {
       <Route path="/profile" component={Profile} />
       <Route path="/admin" component={Admin} />
       <Route path="/m/scan" component={StaffScan} />
+      <Route path="/m/dashboard" component={Dashboard} />
       <Route path="/m/poster/:merchantId">{() => <Poster />}</Route>
       <Route component={NotFound} />
     </Switch>

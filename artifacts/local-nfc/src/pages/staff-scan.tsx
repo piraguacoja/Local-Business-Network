@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import {
   AlertTriangle,
+  BarChart3,
   Camera,
   Check,
   Clock,
@@ -222,6 +223,17 @@ export default function StaffScan() {
           >
             {claim.role === "owner" ? "Owner" : "Staff"}
           </span>
+          {claim.role === "owner" && (
+            <Link
+              href="/m/dashboard"
+              className={buttonClass("ghost", "icon")}
+              aria-label="Open the dashboard"
+              title="Open the dashboard"
+              data-testid="link-dashboard"
+            >
+              <BarChart3 size={17} aria-hidden="true" />
+            </Link>
+          )}
           {claim.role === "owner" && (
             <Link
               href={`/m/poster/${claim.merchantId}`}

@@ -59,3 +59,42 @@ export const setStaffRole = onCall<SetStaffRoleRequest>(
     return { uid: user.uid, email, role, merchantId: owner.merchantId };
   },
 );
+
+interface RemoveStaffRequest {
+  uid?: string;
+}
+
+/**
+ * An owner takes someone off their till. Clears the claim (effective the next
+ * time that person's token refreshes, within the hour) and marks the roster row
+ * inactive rather than deleting it, so the stamps they issued keep a name.
+ * An owner cannot remove themselves: a shop must never be left with no owner.
+ */
+export const removeStaff = onCall<RemoveStaffRequest>(async (request) => {
+  const owner = requireOwner(request.auth);
+  const uid = request.data?.uid?.trim();
+  if (!uid) throw new HttpsError('invalid-argument', 'Who?');
+  if (uid === owner.uid) {
+    throw new HttpsError('failed-precondition', 'You can’t remove yourself as the owner.');
+  }
+
+  const rosterRef = db.collection('merchants').doc(owner.merchantId).collection('staff').doc(uid);
+  const row = await rosterRef.get();
+  if (!row.exists) throw new HttpsError('not-found', 'They aren’t on your staff list.');
+
+  // Only clear the claim if it still points at this shop — they may have moved
+  // to another shop since, and that shop's access is not ours to revoke.
+  const user = await getAuth().getUser(uid).catch(() => null);
+  if (user?.customClaims?.merchantId === owner.merchantId) {
+    await getAuth().setCustomUserClaims(uid, null);
+    // Refresh tokens are revoked so the removal bites at the next token refresh
+    // rather than whenever the current one happens to expire.
+    await getAuth().revokeRefreshTokens(uid);
+  }
+
+  await rosterRef.set(
+    { active: false, removedBy: owner.uid, removedAt: FieldValue.serverTimestamp() },
+    { merge: true },
+  );
+  return { uid, removed: true };
+});

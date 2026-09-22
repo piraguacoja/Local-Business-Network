@@ -108,3 +108,84 @@ const joinFn = httpsCallable<{ joinSlug: string; terminal?: string }, JoinResult
 export async function joinMerchant(joinSlug: string, terminal?: string | null) {
   return (await joinFn({ joinSlug, terminal: terminal ?? undefined })).data;
 }
+
+// --------------------------------------------------------------- P5: owners
+
+export interface DashboardResult {
+  merchant: { id: string; name: string; stampGoal: number };
+  timezone: string;
+  totals: {
+    stampsToday: number;
+    stamps7d: number;
+    stamps30d: number;
+    rewards30d: number;
+    joins30d: number;
+    newToNetwork30d: number;
+    cardholders: number;
+    activeCustomers30d: number;
+    repeatRate30d: number;
+    voided30d: number;
+  };
+  daily: { date: string; stamps: number; rewards: number; joins: number }[];
+  joinsByTerminal: { terminal: string; joins: number }[];
+  staff: {
+    uid: string;
+    name: string;
+    role: string;
+    active: boolean;
+    stamps30d: number;
+    voided30d: number;
+  }[];
+  recent: {
+    kind: 'stamp' | 'reward' | 'join';
+    at: string;
+    customer: string;
+    staff: string | null;
+    voided?: boolean;
+  }[];
+  network: {
+    cameFrom: { merchantId: string; name: string; customers: number }[];
+    wentOn: { merchantId: string; name: string; customers: number }[];
+    broughtIn: number;
+  };
+}
+
+const dashboardFn = httpsCallable<Record<string, never>, DashboardResult>(
+  functions,
+  'merchantDashboard',
+);
+
+/** The caller's own shop only — the merchant comes from their owner claim. */
+export async function merchantDashboard() {
+  return (await dashboardFn({})).data;
+}
+
+const removeStaffFn = httpsCallable<{ uid: string }, { uid: string; removed: boolean }>(
+  functions,
+  'removeStaff',
+);
+
+export async function removeStaff(uid: string) {
+  return (await removeStaffFn({ uid })).data;
+}
+
+// --------------------------------------------------------------- P5: GDPR
+
+const exportFn = httpsCallable<Record<string, never>, Record<string, unknown>>(
+  functions,
+  'exportMyData',
+);
+
+export async function exportMyData() {
+  return (await exportFn({})).data;
+}
+
+const deleteFn = httpsCallable<{ confirm: string }, { deleted: boolean }>(
+  functions,
+  'deleteMyAccount',
+);
+
+/** `confirm` must be the literal "DELETE" — the server checks it too. */
+export async function deleteMyAccount(confirm: string) {
+  return (await deleteFn({ confirm })).data;
+}

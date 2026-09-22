@@ -24,6 +24,11 @@ pnpm run emulators                    # auth :9099, firestore :8080, UI :4000
 # 2. Demo merchants and offers
 pnpm run seed
 
+# Optional: a believable month of customers, stamps, rewards and joins across
+# the three demo shops, so the owner dashboard has something to show. Prints the
+# demo owners' emails (e.g. staff-cafe-nero-0@example.com). Emulator only.
+pnpm run seed:activity
+
 # 3. The app
 pnpm --filter @workspace/local-nfc run dev     # :3000
 
@@ -33,8 +38,9 @@ pnpm run inspect
 
 # Integration test for every value-moving function: stamping (replay, cooldown,
 # full card, unknown code, no claim), redeeming (replay, card not full) and
-# undoing (cooldown handed back, repeat, colleague, spent stamp, other shop) and
-# joining (attribution, rejoin, first touch wins, junk terminal, anonymous caller).
+# undoing (cooldown handed back, repeat, colleague, spent stamp, other shop),
+# joining (attribution, rejoin, first touch wins, junk terminal, anonymous caller),
+# the owner dashboard and network view, removing staff, and GDPR export/delete.
 pnpm --filter @workspace/scripts run test-scan
 
 # Dev-only grants
@@ -127,6 +133,9 @@ Google button.
 - `/m/scan` — the staff till scanner.
 - `/m/poster/:merchantId` — the printable counter poster, with a field for the
   terminal it will stand at.
+- `/m/dashboard` — the owner's dashboard: headline numbers, stamps per day,
+  sign-ups by terminal, the network view, staff management and recent activity.
+  Owners only; linked from the till header. Refreshes on request, not live.
 
 **Staff routes (`/m/*`) render without the customer chrome.** `App.tsx` switches
 shells on the path: no navbar, no footer, no bottom tab bar. A till screen with
@@ -153,6 +162,21 @@ failed exactly this way during P1.
   a `joins/{uid}_{merchantId}` row. It grants no stamp on purpose: the join QR
   is printed on a poster, so anything it grants can be claimed from a photo of
   it. Refuses anonymous sessions and accounts with no profile yet.
+- `merchantDashboard` — owner claim. Everything on `/m/dashboard`, computed
+  from the ledger, `redemptions` and `joins` (none of which a client can read)
+  for the caller's shop only. Days are bucketed in the shop's timezone
+  (`merchant.timezone`, default `Europe/Madrid`). The network view comes from
+  `joins`: who arrived via another shop, and where this shop's newcomers went.
+  Cards are counted with a collection-group query on `cards.merchantId`, which
+  is why every card write stores `merchantId` even though it is the doc id.
+- `removeStaff` — owner claim. Clears the claim, revokes refresh tokens, and
+  marks the roster row inactive (never deleted, so past stamps keep a name).
+  An owner cannot remove themselves.
+- `exportMyData` / `deleteMyAccount` — the customer's GDPR rights, caller only.
+  Delete needs the literal `confirm: "DELETE"`, refuses shop owners, deletes
+  profile, cards, `identityIndex` and `joins`, and **de-identifies** the
+  customer's `stampEvents` and `redemptions` (`customerUid: null`, `erasedAt`)
+  rather than deleting them, so a shop's historical counts don't change.
 - `redeemReward` — the second beat of a reward. A scan that finds a full card
   only *reports* `REWARD_DUE`; nothing is spent until staff hand the item over
   and confirm. Takes the customer's **code, not their uid**, so a reward can only

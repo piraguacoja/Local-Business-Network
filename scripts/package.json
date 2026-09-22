@@ -10,7 +10,8 @@
     "stamp": "tsx src/stamp.ts",
     "inspect": "tsx src/inspect.ts",
     "grant-staff": "tsx src/grant-staff.ts",
-    "test-scan": "tsx src/test-scan.ts"
+    "test-scan": "tsx src/test-scan.ts",
+    "seed-activity": "tsx src/seed-activity.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:",

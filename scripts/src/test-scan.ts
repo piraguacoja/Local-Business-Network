@@ -7,7 +7,8 @@ import { connect, report } from './admin-app.js';
    redeemReward (spend, replay, not full), voidStamp (undo, cooldown handed
    back, repeat, a colleague's stamp, a spent stamp, another shop) and
    joinMerchant (attribution, rejoin, first touch wins, junk terminal, anonymous
-   caller, no profile). Run after `seed`. */
+   caller, no profile), merchantDashboard, removeStaff, and the GDPR pair
+   exportMyData / deleteMyAccount. Run after `seed`. */
 
 const FN_BASE = 'http://127.0.0.1:5101/demo-localnfc/europe-west1';
 const FN = `${FN_BASE}/scanCustomer`;
@@ -207,6 +208,10 @@ await db.collection('customers').doc(joinerUid).set({
   createdAt: FieldValue.serverTimestamp(),
   updatedAt: FieldValue.serverTimestamp(),
 });
+await db.collection('identityIndex').doc(joinerToken).set({
+  uid: joinerUid,
+  createdAt: FieldValue.serverTimestamp(),
+});
 await getAuth(app).createUser({ uid: joinerUid, email: `j-${Date.now()}@example.com` });
 const joinerCustom = await getAuth(app).createCustomToken(joinerUid);
 const joinerId = ((await (await fetch(`${AUTH}/accounts:signInWithCustomToken?key=demo`, {
@@ -261,6 +266,73 @@ check('refused', (await join('cafe-nero', 'counter', anon.idToken)).error?.statu
 console.log('\n21. an account with no profile yet');
 const bare = await signIn(null);
 check('refused', (await join('cafe-nero', 'counter', bare)).error?.status, 'FAILED_PRECONDITION');
+
+// --- merchantDashboard --------------------------------------------------------
+console.log('\n22. the owner dashboard');
+const dash = (await call('merchantDashboard', {}, idToken)).result as Record<string, any>;
+check('counts this month\'s stamps', dash.totals.stamps30d >= 3, true);
+check('counts rewards', dash.totals.rewards30d >= 2, true);
+check('30 days of buckets', dash.daily.length >= 29, true);
+check('joins broken down by till', dash.joinsByTerminal.some((t: any) => t.terminal === 'till-2'), true);
+check('undone stamps reported, not counted', dash.totals.voided30d >= 1, true);
+check('recent activity uses first names', dash.recent.some((r: any) => r.customer === 'Maria'), true);
+
+console.log('\n23. the network view');
+const grocerOwner = await signIn({ merchantId: 'green-grocer', role: 'owner' });
+const gDash = (await call('merchantDashboard', {}, grocerOwner)).result as Record<string, any>;
+check('Green Grocer sees a customer who came from Café Nero',
+  gDash.network.cameFrom.some((c: any) => c.merchantId === 'cafe-nero'), true);
+const cDash = (await call('merchantDashboard', {}, idToken)).result as Record<string, any>;
+check('Café Nero sees where its newcomers went on to',
+  cDash.network.wentOn.some((c: any) => c.merchantId === 'green-grocer'), true);
+
+console.log('\n24. staff (not owners) cannot open the dashboard');
+check('refused', (await call('merchantDashboard', {}, colleague)).error?.status, 'PERMISSION_DENIED');
+
+// --- removeStaff ---------------------------------------------------------------
+console.log('\n25. an owner removes a member of staff');
+const leaverEmail = `leaver-${Date.now()}@example.com`;
+const leaver = await getAuth(app).createUser({ email: leaverEmail });
+await call('setStaffRole', { email: leaverEmail, role: 'staff' }, idToken);
+check('claim set by setStaffRole', (await getAuth(app).getUser(leaver.uid)).customClaims?.merchantId, MERCHANT);
+const removed = await call('removeStaff', { uid: leaver.uid }, idToken);
+check('removed', removed.result?.removed, true);
+check('claim cleared', (await getAuth(app).getUser(leaver.uid)).customClaims?.merchantId, undefined);
+const row = await db.collection('merchants').doc(MERCHANT).collection('staff').doc(leaver.uid).get();
+check('roster row kept, marked inactive', row.data()?.active, false);
+
+console.log('\n26. an owner cannot remove themselves');
+const ownerUid = JSON.parse(Buffer.from(idToken.split('.')[1]!, 'base64url').toString()).user_id;
+check('refused', (await call('removeStaff', { uid: ownerUid }, idToken)).error?.status, 'FAILED_PRECONDITION');
+
+// --- GDPR -----------------------------------------------------------------------
+console.log('\n27. a customer downloads their data');
+const joinerStamp = await call('scanCustomer', { identityToken: joinerToken, scanId: crypto.randomUUID() }, idToken);
+check('stamp before export', joinerStamp.result?.status ?? JSON.stringify(joinerStamp.error), 'STAMPED');
+const exported = (await call('exportMyData', {}, joinerId)).result as Record<string, any>;
+check('profile included', exported.profile?.displayName, 'Pau Serra');
+check('every card', exported.cards.length, 3);
+check('every join', exported.joins.length, 3);
+check('stamps named by shop', exported.stamps[0]?.shop, 'Café Nero');
+
+console.log('\n28. deleting an account needs the typed confirmation');
+check('refused without it', (await call('deleteMyAccount', {}, joinerId)).error?.status, 'FAILED_PRECONDITION');
+
+console.log('\n29. an owner cannot delete their account while they own a shop');
+check('refused', (await call('deleteMyAccount', { confirm: 'DELETE' }, idToken)).error?.status, 'FAILED_PRECONDITION');
+
+console.log('\n30. a customer deletes their account');
+const gone = await call('deleteMyAccount', { confirm: 'DELETE' }, joinerId);
+check('deleted', gone.result?.deleted, true);
+check('profile gone', (await joinerDoc()).exists, false);
+check('scan code gone', (await db.collection('identityIndex').doc(joinerToken).get()).exists, false);
+check('cards gone', (await db.collection('customers').doc(joinerUid).collection('cards').get()).size, 0);
+check('joins gone', (await db.collection('joins').where('customerUid', '==', joinerUid).get()).size, 0);
+check('their stamps no longer point at them',
+  (await db.collection('stampEvents').where('customerUid', '==', joinerUid).get()).size, 0);
+check('but the shop still counts the visit',
+  (await db.collection('stampEvents').where('merchantId', '==', MERCHANT).where('erasedAt', '!=', null).get()).size >= 1, true);
+check('sign-in account gone', await getAuth(app).getUser(joinerUid).then(() => true, () => false), false);
 
 console.log(`\n${failures === 0 ? '✓ all checks passed' : `✗ ${failures} check(s) failed`}`);
 process.exit(failures === 0 ? 0 : 1);
