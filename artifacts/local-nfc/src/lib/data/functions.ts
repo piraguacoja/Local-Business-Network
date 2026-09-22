@@ -189,3 +189,16 @@ const deleteFn = httpsCallable<{ confirm: string }, { deleted: boolean }>(
 export async function deleteMyAccount(confirm: string) {
   return (await deleteFn({ confirm })).data;
 }
+
+const rotateFn = httpsCallable<Record<string, never>, { identityToken: string }>(
+  functions,
+  'rotateIdentityCode',
+);
+
+/**
+ * Retires the caller's scan code and issues a new one. Stamps, cards and
+ * rewards are untouched — they hang off the account, not the code.
+ */
+export async function rotateIdentityCode() {
+  return (await rotateFn({})).data;
+}

@@ -1,9 +1,21 @@
+import { useState } from "react";
 import { Link } from "wouter";
-import { ArrowLeft, Stamp } from "lucide-react";
+import { ArrowLeft, Check, RefreshCw, Stamp } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useAuth } from "@/lib/auth-context";
 import { useMyCards } from "@/lib/data/hooks";
+import { rotateIdentityCode } from "@/lib/data/functions";
 import { useWakeLock } from "@/lib/use-wake-lock";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button, EmptyState, buttonClass } from "@/components/app/kit";
 
 /* =============================================================================
@@ -23,6 +35,26 @@ export default function CodePage() {
   const { uid, profile, currentUser, openLogin, isLoadingUser } = useAuth();
   const { data: cards } = useMyCards(uid);
   useWakeLock(!!profile?.identityToken);
+
+  const [rotating, setRotating] = useState(false);
+  const [rotated, setRotated] = useState(false);
+  const [rotateError, setRotateError] = useState<string | null>(null);
+
+  // The new code arrives through the profile listener, so the QR above swaps
+  // itself the moment the server commits.
+  const rotate = async () => {
+    setRotating(true);
+    setRotateError(null);
+    try {
+      await rotateIdentityCode();
+      setRotated(true);
+      window.setTimeout(() => setRotated(false), 6000);
+    } catch (err) {
+      setRotateError((err as { message?: string }).message ?? "That didn’t work. Try again.");
+    } finally {
+      setRotating(false);
+    }
+  };
 
   if (isLoadingUser) {
     return (
@@ -102,6 +134,75 @@ export default function CodePage() {
       <p className="mt-4 text-center text-[12px] text-muted-foreground">
         Safe to show anyone — it can add stamps, never spend them.
       </p>
+
+      {rotated && (
+        <p
+          role="status"
+          className="mx-auto mt-3 flex w-fit items-center gap-1.5 rounded-full bg-primary-soft px-3 py-1.5 text-[13px] font-semibold text-primary"
+          data-testid="code-rotated"
+        >
+          <Check size={14} strokeWidth={3} aria-hidden="true" />
+          New code ready. The old one no longer works.
+        </p>
+      )}
+      {rotateError && (
+        <p role="alert" className="mt-3 text-center text-[13px] font-semibold text-destructive">
+          {rotateError}
+        </p>
+      )}
+
+      <AlertDialog onOpenChange={(open) => !open && setRotateError(null)}>
+        <AlertDialogTrigger asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mx-auto mt-4"
+            disabled={rotating}
+            data-testid="btn-rotate-code"
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+            {rotating ? "Getting a new code…" : "Get a new code"}
+          </Button>
+        </AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogHeader className="text-left">
+            <AlertDialogTitle>Get a new code?</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 text-left text-[14px] leading-[1.55]">
+                <p>
+                  Do this if someone has a photo or screenshot of your code — say you posted it
+                  online — and you would rather it stopped working.
+                </p>
+                <div>
+                  <p className="font-semibold text-foreground">What changes</p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                    <li>You get a fresh code straight away, on this screen.</li>
+                    <li>The old one stops working immediately — nobody can use it again.</li>
+                  </ul>
+                </div>
+                <div>
+                  <p className="font-semibold text-foreground">What stays exactly as it is</p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                    <li>Every stamp you have collected.</li>
+                    <li>Your cards at every shop, and any reward that is ready.</li>
+                    <li>Your account, your name and your sign-in.</li>
+                  </ul>
+                </div>
+                <p className="text-muted-foreground">
+                  Your stamps live on your account, not on the code, so nothing is lost. You can
+                  only do this once a minute.
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep my code</AlertDialogCancel>
+            <Button onClick={() => void rotate()} disabled={rotating} data-testid="btn-rotate-confirm">
+              Get a new code
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

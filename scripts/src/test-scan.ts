@@ -334,5 +334,49 @@ check('but the shop still counts the visit',
   (await db.collection('stampEvents').where('merchantId', '==', MERCHANT).where('erasedAt', '!=', null).get()).size >= 1, true);
 check('sign-in account gone', await getAuth(app).getUser(joinerUid).then(() => true, () => false), false);
 
+// --- rotateIdentityCode ---------------------------------------------------------
+console.log('\n31. a customer replaces their scan code');
+const rotUid = `rotate-${Date.now()}`;
+const rotOld = crypto.randomUUID();
+await db.collection('customers').doc(rotUid).set({
+  displayName: 'Ivet Camps', email: 'ivet@example.com', avatar: '',
+  identityToken: rotOld, isAnonymous: false, followedMerchants: [],
+  createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+});
+await db.collection('identityIndex').doc(rotOld).set({ uid: rotUid, createdAt: FieldValue.serverTimestamp() });
+await getAuth(app).createUser({ uid: rotUid, email: `rot-${Date.now()}@example.com` });
+const rotCustom = await getAuth(app).createCustomToken(rotUid);
+const rotId = ((await (await fetch(`${AUTH}/accounts:signInWithCustomToken?key=demo`, {
+  method: 'POST', headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ token: rotCustom, returnSecureToken: true }),
+})).json()) as { idToken: string }).idToken;
+
+// Two stamps on the old code, so we can prove they survive.
+await call('scanCustomer', { identityToken: rotOld, scanId: crypto.randomUUID() }, idToken);
+await db.collection('customers').doc(rotUid).collection('cards').doc(MERCHANT)
+  .set({ lastStampAt: null }, { merge: true });
+await call('scanCustomer', { identityToken: rotOld, scanId: crypto.randomUUID() }, idToken);
+const before = await db.collection('customers').doc(rotUid).collection('cards').doc(MERCHANT).get();
+check('two stamps before rotating', before.data()?.stamps, 2);
+
+const rotated = (await call('rotateIdentityCode', {}, rotId)).result as { identityToken: string };
+check('a new code is issued', typeof rotated.identityToken === 'string' && rotated.identityToken !== rotOld, true);
+check('old code no longer resolves', (await db.collection('identityIndex').doc(rotOld).get()).exists, false);
+check('new code resolves to the same person', (await db.collection('identityIndex').doc(rotated.identityToken).get()).data()?.uid, rotUid);
+
+console.log('\n32. the old code cannot be stamped any more');
+const stale = (await call('scanCustomer', { identityToken: rotOld, scanId: crypto.randomUUID() }, idToken)).result!;
+check('status', stale.status, 'NOT_FOUND');
+
+console.log('\n33. the stamps survive, on the new code');
+await db.collection('customers').doc(rotUid).collection('cards').doc(MERCHANT)
+  .set({ lastStampAt: null }, { merge: true });
+const fresh = (await call('scanCustomer', { identityToken: rotated.identityToken, scanId: crypto.randomUUID() }, idToken)).result!;
+check('same card, third stamp', fresh.stamps, 3);
+check('same customer', (fresh.customer as { name: string }).name, 'Ivet Camps');
+
+console.log('\n34. rotating twice in a row is refused');
+check('refused', (await call('rotateIdentityCode', {}, rotId)).error?.status, 'RESOURCE_EXHAUSTED');
+
 console.log(`\n${failures === 0 ? '✓ all checks passed' : `✗ ${failures} check(s) failed`}`);
 process.exit(failures === 0 ? 0 : 1);

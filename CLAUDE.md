@@ -182,6 +182,12 @@ failed exactly this way during P1.
 - `removeStaff` — owner claim. Clears the claim, revokes refresh tokens, and
   marks the roster row inactive (never deleted, so past stamps keep a name).
   An owner cannot remove themselves.
+- `rotateIdentityCode` — the customer retires their scan code and gets a new
+  one. New `identityIndex` row and deletion of the old one happen in the same
+  transaction, so a code resolves to exactly one person and never to both.
+  Stamps, cards and rewards are untouched: they hang off the uid, not the
+  token. One rotation a minute (`codeRotatedAt`). Wallet passes (P6) will carry
+  the code, so they must be reissued on rotation.
 - `exportMyData` / `deleteMyAccount` — the customer's GDPR rights, caller only.
   Delete needs the literal `confirm: "DELETE"`, refuses shop owners, deletes
   profile, cards, `identityIndex` and `joins`, and **de-identifies** the
