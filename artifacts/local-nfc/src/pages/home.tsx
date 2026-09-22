@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import { Nfc, Search, Ticket } from "lucide-react";
+import { Nfc, QrCode, Search, Ticket } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useMerchants, useMyCards, useOffers } from "@/lib/data/hooks";
 import { isLive, type Merchant } from "@/lib/data/types";
@@ -44,10 +44,17 @@ export default function Home() {
             : "Ask a member shop to scan your card and your first stamp lands here."
         }
         actions={
-          <Link href="/explore" className={buttonClass("secondary", "sm")}>
-            <Search size={15} aria-hidden="true" />
-            Find businesses
-          </Link>
+          <>
+            {/* The counter action comes first: it is why the app is open. */}
+            <Link href="/code" className={buttonClass("primary", "sm")} data-testid="link-my-code">
+              <QrCode size={15} aria-hidden="true" />
+              My QR card
+            </Link>
+            <Link href="/explore" className={buttonClass("secondary", "sm")}>
+              <Search size={15} aria-hidden="true" />
+              Find businesses
+            </Link>
+          </>
         }
       />
 

@@ -1,10 +1,11 @@
 import { Link, useLocation } from "wouter";
-import { Home, Search, Stamp } from "lucide-react";
+import { Home, QrCode, Search, Stamp } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const TABS = [
   { href: "/", label: "Home", icon: Home },
   { href: "/explore", label: "Explore", icon: Search },
+  { href: "/code", label: "My code", icon: QrCode },
   { href: "/profile", label: "My cards", icon: Stamp },
 ];
 
