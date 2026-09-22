@@ -3,12 +3,31 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
-    <title>Local NFC — Business Social App</title>
+    <title>LocalNFC — one loyalty card for your high street</title>
+    <meta
+      name="description"
+      content="One card for every shop on your high street. Staff scan it at the till and the stamp lands instantly — no app to install, no paper card to lose."
+    />
+    <meta name="theme-color" content="#F4F3EE" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#111511" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   </head>
+  <script>
+      // Applies the saved theme before first paint — no white flash when a
+      // customer opens their card at night. Mirrors src/lib/theme.tsx.
+      (function () {
+        try {
+          var t = localStorage.getItem('lnfc_theme') || 'system';
+          var dark =
+            t === 'dark' ||
+            (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.classList.toggle('dark', dark);
+          document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+        } catch (e) {}
+      })();
+    </script>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>

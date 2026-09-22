@@ -27,6 +27,7 @@ import {
 import { parseIdentity, useQrScanner } from "@/lib/use-qr-scanner";
 import { brandFrom } from "@/lib/brand";
 import { Button, EmptyState, buttonClass, inputClass } from "@/components/app/kit";
+import { ThemeToggle } from "@/components/app/theme-toggle";
 import { cn } from "@/lib/utils";
 
 /* =============================================================================
@@ -245,6 +246,7 @@ export default function StaffScan() {
               <QrCode size={17} aria-hidden="true" />
             </Link>
           )}
+          <ThemeToggle />
           <Link
             href="/"
             className={buttonClass("ghost", "icon")}

@@ -58,8 +58,14 @@ pnpm run rules:deploy
 pnpm --filter @workspace/local-nfc run build
 
 # Build and publish to https://localnfc-network.web.app (hosting + rules + indexes).
-# Functions are NOT included — they need the Blaze plan.
 pnpm run deploy:web
+
+# Deploy the Cloud Functions (Blaze plan; ~2 min).
+npx firebase deploy --only functions --project prod
+
+# Operator scripts against the REAL project (they bypass security rules):
+#   gcloud auth application-default login          # once per machine
+#   FIREBASE_PROJECT_ID=localnfc-network pnpm run seed
 ```
 
 Note: pnpm 11 runs a silent `pnpm install` before every `pnpm run`. That inner
@@ -195,6 +201,26 @@ failed exactly this way during P1.
 
 A card's only status is `rewardsClaimed`. There are no tiers.
 
+**Second-generation functions are not public by default.** After the *first*
+deploy every callable answered `403 Forbidden` to the app; they need
+`roles/run.invoker` for `allUsers` on each Cloud Run service (the callable
+protocol does its own auth — the caller's ID token is checked inside the
+function, which is what `requireStaff`/`requireOwner` do):
+
+```bash
+gcloud run services list --project localnfc-network --region europe-west1 --format='value(metadata.name)' |
+  xargs -I{} gcloud run services add-iam-policy-binding {} --region europe-west1 \
+    --project localnfc-network --member=allUsers --role=roles/run.invoker --quiet
+```
+
+## Theme
+
+Light, dark or the phone's setting, in `src/lib/theme.tsx`, toggled from the
+navbar and the till header. The choice is in `localStorage` under `lnfc_theme`
+and is **also applied by an inline script in `index.html` before first paint** —
+keep the two in step, or a customer opening their card at night gets a white
+flash. Dark values live under `.dark` in `src/index.css`.
+
 ## Rules you must not break
 
 - **A stamp is never a client-side write.** `customers/{uid}/cards/**` is
@@ -280,6 +306,9 @@ unreadable card. Never read `brandColor` directly in a component — call
 - **No hex literals in application code.** Everything reads the token layer in
   `src/index.css`. Amber (`--accent-fill`) means earned value and nothing else.
 - **Shared versions**: pinned in `pnpm-workspace.yaml` under `catalog:`. Use the
-  `catalog:` protocol rather than a version string.
+  `catalog:` protocol rather than a version string. **`functions/package.json` is
+  the one exception**: Cloud Build installs it with npm, which fails on
+  `catalog:` (`EUNSUPPORTEDPROTOCOL`), so its versions are written out in full
+  and must be kept in step with the catalog by hand.
 - **Supply-chain**: `minimumReleaseAge: 1440` is set — pnpm refuses packages
   published less than a day ago. Do not disable it.

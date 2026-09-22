@@ -4,18 +4,20 @@
   "private": true,
   "type": "module",
   "main": "lib/index.js",
-  "engines": { "node": "22" },
+  "engines": {
+    "node": "22"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "serve": "pnpm run build && firebase emulators:start --only functions --project demo-localnfc"
   },
   "dependencies": {
-    "firebase-admin": "catalog:",
-    "firebase-functions": "catalog:"
+    "firebase-admin": "^14.3.0",
+    "firebase-functions": "^7.3.2"
   },
   "devDependencies": {
-    "@types/node": "catalog:",
+    "@types/node": "^25.3.3",
     "typescript": "~5.9.2"
   }
 }

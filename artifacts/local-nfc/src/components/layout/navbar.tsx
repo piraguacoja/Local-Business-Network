@@ -2,6 +2,7 @@ import { Link, useLocation } from "wouter";
 import { Stamp, LogOut } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { Button, buttonClass } from "@/components/app/kit";
+import { ThemeToggle } from "@/components/app/theme-toggle";
 import { cn } from "@/lib/utils";
 
 const LINKS = [
@@ -96,6 +97,7 @@ export function Navbar() {
               Sign in
             </Button>
           )}
+          <ThemeToggle />
         </div>
       </div>
     </header>

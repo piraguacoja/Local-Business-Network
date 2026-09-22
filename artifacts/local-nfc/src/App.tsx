@@ -3,6 +3,7 @@ import { MotionConfig } from "framer-motion";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/lib/auth-context";
+import { ThemeProvider } from "@/lib/theme";
 import { Navbar } from "@/components/layout/navbar";
 import { TabBar } from "@/components/layout/tab-bar";
 import { Footer } from "@/components/layout/footer";
@@ -74,7 +75,8 @@ function Shell() {
 
 function App() {
   return (
-    <AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
       {/* Honours prefers-reduced-motion for every framer-motion animation. */}
       <MotionConfig reducedMotion="user">
         <TooltipProvider>
@@ -84,7 +86,8 @@ function App() {
           <Toaster />
         </TooltipProvider>
       </MotionConfig>
-    </AuthProvider>
+      </AuthProvider>
+    </ThemeProvider>
   );
 }
 

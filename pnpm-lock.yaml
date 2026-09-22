@@ -48,9 +48,6 @@ catalogs:
     firebase-admin:
       specifier: ^14.3.0
       version: 14.3.0
-    firebase-functions:
-      specifier: ^7.3.2
-      version: 7.3.2
     framer-motion:
       specifier: ^12.23.24
       version: 12.38.0
@@ -608,14 +605,14 @@ importers:
   functions:
     dependencies:
       firebase-admin:
-        specifier: 'catalog:'
+        specifier: ^14.3.0
         version: 14.3.0(@firebase/app-compat@0.5.17)(@firebase/app@0.16.1)
       firebase-functions:
-        specifier: 'catalog:'
+        specifier: ^7.3.2
         version: 7.3.2(firebase-admin@14.3.0(@firebase/app-compat@0.5.17)(@firebase/app@0.16.1))
     devDependencies:
       '@types/node':
-        specifier: 'catalog:'
+        specifier: ^25.3.3
         version: 25.6.2
       typescript:
         specifier: ~5.9.2
