@@ -1,7 +1,33 @@
-# Firebase setup — for when you're back
+# Firebase setup
 
-Everything below is the *only* part of P0 that needed console access. The app
-already runs end to end against the emulator without any of it.
+## Status — 22 September 2026
+
+The real project exists: **`localnfc-network`** (display name LocalNFC), alias
+`prod` in `.firebaserc`. The default alias stays on the emulator's
+`demo-localnfc`, so no everyday command can reach production by accident.
+
+| Step | State |
+|---|---|
+| Project created | ✅ `localnfc-network` |
+| Web app registered | ✅ config in `artifacts/local-nfc/.env.production.local` (git-ignored) |
+| Firestore database | ✅ `europe-west1` — **permanent, cannot be moved** |
+| Security rules + indexes | ✅ deployed with `pnpm run rules:deploy` |
+| Authentication | ⏳ **Console only** — see below |
+| Cloud Functions | ⏳ needs the Blaze plan |
+| Hosting | ⏳ not set up yet |
+
+**Authentication has to be started from the console.** The API route that
+could do it from the CLI upgrades the project to Identity Platform, which is
+billed differently. In the console: **Build → Authentication → Get started**,
+then enable **Email/Password → Email link** (password off) and **Google**.
+Leave **Anonymous** off.
+
+**Which config the app uses:** `pnpm --filter @workspace/local-nfc run dev`
+always uses the emulator. `run build` (and `run serve`, which previews that
+build) uses the real project, because Vite only reads `.env.production.local`
+for production builds.
+
+The sections below are the original step-by-step guide, kept for reference.
 
 ## 1. Create the project
 

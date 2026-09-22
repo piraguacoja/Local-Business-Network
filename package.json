@@ -10,7 +10,7 @@
     "emulators": "firebase emulators:start --project demo-localnfc",
     "seed": "pnpm --filter @workspace/scripts run seed",
     "inspect": "pnpm --filter @workspace/scripts run inspect",
-    "rules:deploy": "firebase deploy --only firestore:rules,firestore:indexes"
+    "rules:deploy": "firebase deploy --only firestore:rules,firestore:indexes --project prod"
   },
   "private": true,
   "devDependencies": {

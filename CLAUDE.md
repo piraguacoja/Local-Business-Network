@@ -45,8 +45,11 @@ pnpm --filter @workspace/scripts run stamp <uid> <merchantId> [count]
 # Typecheck everything
 pnpm run typecheck
 
-# Push rules and indexes to a real project
+# Push rules and indexes to the real project (localnfc-network, alias `prod`)
 pnpm run rules:deploy
+
+# Production build — targets localnfc-network via .env.production.local
+pnpm --filter @workspace/local-nfc run build
 ```
 
 Note: pnpm 11 runs a silent `pnpm install` before every `pnpm run`. That inner
@@ -95,7 +98,14 @@ React 19, Vite, Tailwind CSS v4, Wouter, shadcn/ui, framer-motion.
 
 **Emulator vs real project**: `src/lib/firebase.ts` switches on the presence of
 `VITE_FIREBASE_API_KEY`. Absent → emulator against `demo-localnfc`. Present →
-the real project from `.env.local` (see `artifacts/local-nfc/.env.example`).
+the real project. The real config lives in `.env.production.local`, which Vite
+reads for **builds only**, so `dev` is always the emulator. Never put it in
+`.env.local` — that would point everyday development at production.
+
+The real project is **`localnfc-network`**, alias `prod`; Firestore is in
+`europe-west1`. The default alias stays `demo-localnfc`, so any CLI command
+without `--project prod` hits the emulator's project, never production.
+`FIREBASE-SETUP.md` tracks what is and isn't configured on it.
 The emulator config carries an `authDomain` even though nothing is hosted
 there: Google sign-in refuses to start without one (`auth/auth-domain-config-required`),
 and because email links don't need it, a missing one only shows up on the
