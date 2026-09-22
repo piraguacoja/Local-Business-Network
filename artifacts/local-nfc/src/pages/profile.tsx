@@ -11,12 +11,11 @@ import {
 } from "@/components/app/kit";
 import { StampCard } from "@/components/app/stamp-card";
 import { brandFrom } from "@/lib/brand";
-import { IdentityCode } from "@/components/app/identity-code";
 import { initialsOf } from "@/components/layout/navbar";
 import { YourData } from "@/components/app/your-data";
 
 export default function Profile() {
-  const { uid, profile, currentUser, isLoadingUser, openLogin, logout } = useAuth();
+  const { uid, currentUser, isLoadingUser, openLogin, logout } = useAuth();
   const { data: cards } = useMyCards(uid);
   const { data: merchants } = useMerchants();
 
@@ -78,14 +77,6 @@ export default function Profile() {
           Sign out
         </Button>
       </header>
-
-      {/* The card staff scan. Identifies; authorizes nothing on its own. */}
-      {profile?.identityToken && (
-        <section className="mt-8">
-          <SectionHeading title="Your card" />
-          <IdentityCode token={profile.identityToken} name={currentUser.displayName ?? ""} />
-        </section>
-      )}
 
       <dl className="mt-8 grid grid-cols-3 gap-3" data-testid="stats-strip">
         {[

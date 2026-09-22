@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearch } from "wouter";
-import { Check, Nfc, Ticket } from "lucide-react";
+import { Check, Nfc, QrCode, Ticket } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useMerchants, useMyCards, useOffers } from "@/lib/data/hooks";
 import { joinMerchant } from "@/lib/data/functions";
@@ -8,7 +8,6 @@ import { isLive } from "@/lib/data/types";
 import { brandFrom } from "@/lib/brand";
 import { BizMark, Button, EmptyState, buttonClass } from "@/components/app/kit";
 import { StampCard } from "@/components/app/stamp-card";
-import { IdentityCode } from "@/components/app/identity-code";
 
 /* =============================================================================
    The join page — where the counter QR and the NFC tag land.
@@ -143,15 +142,20 @@ export default function JoinPage({ viaNfc = false }: { viaNfc?: boolean }) {
         <>
           <p className="mt-8 text-center text-[14px] font-semibold">
             {stamps === 0
-              ? "Show this at the till for your first stamp."
-              : "Show this to staff to collect today’s stamp."}
+              ? "Show your code at the till for your first stamp."
+              : "Show your code to staff to collect today’s stamp."}
           </p>
-          <div className="mt-3">
-            <IdentityCode token={profile.identityToken} name={currentUser.displayName ?? ""} />
-          </div>
+          <Link
+            href="/code"
+            className={buttonClass("primary", "md", "mt-3 w-full")}
+            data-testid="link-my-code"
+          >
+            <QrCode size={17} aria-hidden="true" />
+            Show my QR card
+          </Link>
           <Link
             href={`/card/${merchant.id}`}
-            className={buttonClass("primary", "md", "mt-4 w-full")}
+            className={buttonClass("secondary", "md", "mt-2 w-full")}
             data-testid="btn-open-card"
           >
             Open my {merchant.name} card

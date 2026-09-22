@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "wouter";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, Check, Gift, Stamp, Store } from "lucide-react";
-import { QRCodeSVG } from "qrcode.react";
+import { ArrowLeft, Check, Gift, QrCode, Stamp, Store } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useMerchant, useMyCards, useOffers } from "@/lib/data/hooks";
 import { isLive } from "@/lib/data/types";
@@ -16,16 +15,10 @@ import { OfferCard } from "@/components/app/business-card";
    The establishment card — one shop's card, in that shop's colours.
 
    Until Wallet passes land (P6) this IS the card, and it is also the artwork
-   those passes will carry. It is built for the moment at the counter:
-
-   - The code is large and high-contrast, black on white regardless of the
-     shop's colour, because a scanner in a dim shop cares about nothing else.
-   - The screen is kept awake while it is open.
-   - When staff scan it, the stamp lands here live (onSnapshot) and animates in.
-
-   The code is the same on every card — the shop is identified by who scans,
-   not by which card is held up. So showing the wrong shop's card still stamps
-   the right one.
+   those passes will carry. It shows the stamps, the terms and the shop's
+   offers; the scan code itself lives on /code alone, so there is only ever one
+   copy of it in the app. The screen is kept awake, and when staff scan the
+   customer the stamp lands here live (onSnapshot) and animates in.
    ========================================================================== */
 
 const rtf = new Intl.RelativeTimeFormat("en-GB", { numeric: "auto" });
@@ -46,14 +39,9 @@ function ago(iso: string): string {
   return "just now";
 }
 
-/** The token, split so it can be read aloud to staff typing it in. */
-function grouped(token: string): string {
-  return token.replace(/-/g, "").toUpperCase().match(/.{1,4}/g)?.join(" ") ?? token;
-}
-
 export default function CardPage() {
   const { merchantId } = useParams<{ merchantId: string }>();
-  const { uid, profile, currentUser, openLogin, isLoadingUser } = useAuth();
+  const { uid, currentUser, openLogin, isLoadingUser } = useAuth();
   const { data: merchant, loading } = useMerchant(merchantId);
   const { data: cards, loading: cardsLoading } = useMyCards(uid);
   const { data: allOffers } = useOffers(merchantId);
@@ -202,45 +190,20 @@ export default function CardPage() {
         </AnimatePresence>
       </div>
 
-      {/* ------------------------------------------------------------ the code */}
-      <section
-        className="mt-8 card-surface shadow-card overflow-hidden"
-        aria-labelledby="code-heading"
+      {/* The code itself lives on one screen only — /code — so there is never
+          a stale second copy to show by mistake. */}
+      <Link
+        href="/code"
+        className={buttonClass("primary", "md", "mt-8 w-full")}
+        data-testid="link-my-code"
       >
-        <div className="px-5 pb-6 pt-5 text-center">
-          <h2 id="code-heading" className="text-[15px] font-semibold">
-            {complete
-              ? `Show this to claim ${merchant.rewardText}`
-              : card.stamps === 0
-                ? "Show this at the till for your first stamp"
-                : "Show this at the till"}
-          </h2>
-          <div
-            className="mx-auto mt-4 w-fit rounded-[12px] bg-white p-4 ring-1 ring-rule"
-            data-testid="identity-qr"
-          >
-            {/* Black on white, whatever the shop's colour: the scanner decides. */}
-            <QRCodeSVG
-              value={`localnfc:${profile!.identityToken}`}
-              size={232}
-              level="M"
-              marginSize={0}
-              bgColor="#FFFFFF"
-              fgColor="#000000"
-              title={`${currentUser.displayName}'s LocalNFC code`}
-            />
-          </div>
-          <p className="mt-3 text-[13px] text-muted-foreground">
-            Can’t scan? Read out{" "}
-            <span className="whitespace-nowrap font-mono text-[12px] text-foreground tnum" data-testid="identity-text">
-              {grouped(profile!.identityToken)}
-            </span>
-          </p>
-        </div>
-        <p className="border-t border-rule bg-surface-2 px-5 py-3 text-center text-[12px] text-muted-foreground">
-          The same code works at every shop on the network. It can add stamps, never spend them.
-        </p>
-      </section>
+        <QrCode size={17} aria-hidden="true" />
+        {complete
+          ? `Show my code to claim ${merchant.rewardText}`
+          : card.stamps === 0
+            ? "Show my code for the first stamp"
+            : "Show my code at the till"}
+      </Link>
 
       {/* ------------------------------------------------------------ the facts */}
       <dl className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius)] border border-rule bg-rule text-[14px]">
