@@ -12,15 +12,23 @@ The real project exists: **`localnfc-network`** (display name LocalNFC), alias
 | Web app registered | ✅ config in `artifacts/local-nfc/.env.production.local` (git-ignored) |
 | Firestore database | ✅ `europe-west1` — **permanent, cannot be moved** |
 | Security rules + indexes | ✅ deployed with `pnpm run rules:deploy` |
-| Authentication | ⏳ **Console only** — see below |
+| Authentication | ✅ Email link + Google on, Anonymous off (console, 22 Sep) |
 | Cloud Functions | ⏳ needs the Blaze plan |
 | Hosting | ⏳ not set up yet |
 
-**Authentication has to be started from the console.** The API route that
-could do it from the CLI upgrades the project to Identity Platform, which is
-billed differently. In the console: **Build → Authentication → Get started**,
-then enable **Email/Password → Email link** (password off) and **Google**.
-Leave **Anonymous** off.
+**Authentication was started from the console**, deliberately: the API route
+that could do it from the CLI upgrades the project to Identity Platform, which
+is billed differently. Email link and Google are on, Anonymous is off.
+Authorized domains: `localhost`, `localnfc-network.firebaseapp.com`,
+`localnfc-network.web.app` — add the real domain when there is one.
+
+**Verified 22 Sep** with a production build served locally: the app reads real
+Firestore (never the emulator), the Google button reaches accounts.google.com,
+no console errors, and the dev-only `window.__lnfc` handle is absent.
+
+**What works on the real project today:** browsing and signing in. Joining a
+shop, stamping, rewards and staff roles are Cloud Functions, so they wait for
+Blaze. The directory is empty until shops are added.
 
 **Which config the app uses:** `pnpm --filter @workspace/local-nfc run dev`
 always uses the emulator. `run build` (and `run serve`, which previews that

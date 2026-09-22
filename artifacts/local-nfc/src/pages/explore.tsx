@@ -129,8 +129,12 @@ export default function Explore() {
       {filtered.length === 0 ? (
         <EmptyState
           icon={<Search size={18} aria-hidden="true" />}
-          title="Nothing matched"
-          body="Try a different name, or clear the filters to see the whole directory."
+          title={merchants.length === 0 ? "No shops yet" : "Nothing matched"}
+          body={
+            merchants.length === 0
+              ? "The first businesses are joining LocalNFC now. Check back soon."
+              : "Try a different name, or clear the filters to see the whole directory."
+          }
         />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
