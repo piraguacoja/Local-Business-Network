@@ -334,6 +334,13 @@ luminance in `src/lib/brand.ts`, so a shop picking pale yellow cannot produce an
 unreadable card. Never read `brandColor` directly in a component — call
 `brandFrom()` and use what it returns.
 
+## Git
+
+**No AI attribution in this repository.** Commits, merges and pull requests
+carry no `Co-Authored-By: Claude` and no `Claude-Session` trailer. Set globally
+in `~/.claude/settings.json` under `attribution`; repeated here because the
+setting lives on one machine and this rule belongs to the project.
+
 ## Key conventions
 
 - **Routing**: Wouter, not React Router. Mounted with `base={import.meta.env.BASE_URL}`.
